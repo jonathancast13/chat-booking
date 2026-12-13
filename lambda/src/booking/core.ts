@@ -3,7 +3,7 @@ import { resolveDuration } from "@/domain/booking";
 import { filterFreeStarts } from "@/domain/availability";
 import { generateStartCandidates, validateStart } from "@/domain/schedule";
 import type { Appointment, AvailabilitySlot } from "@/shared/types";
-import { normalizePhone } from "../lib/phone";
+import { normalizePhone } from "@/shared/phone";
 import * as repo from "../repository/db";
 
 /**

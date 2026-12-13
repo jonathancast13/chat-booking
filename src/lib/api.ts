@@ -4,12 +4,15 @@ import type {
   AvailabilitySlot,
   ChatMessage,
 } from "@/shared/types";
+import { isDemoMode } from "@/demo/mode";
 
 /**
  * Cliente HTTP de la API (API Gateway).
  * - Rutas públicas: servicios, disponibilidad y chat.
  * - Rutas del panel: requieren el JWT de Cognito (Authorization header).
  * El navegador nunca accede directamente a DynamoDB.
+ * En modo demo (NEXT_PUBLIC_DEMO_MODE=true) apunta a las rutas /api/**
+ * del propio Next.js, que replican el mismo contrato con un store en memoria.
  */
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -26,11 +29,12 @@ export class ApiError extends Error {
 }
 
 function apiUrl(path: string): string {
+  if (isDemoMode()) return `/api${path}`;
   if (!API_BASE) {
     throw new ApiError(
       0,
       "config_missing",
-      "Falta NEXT_PUBLIC_API_BASE_URL. Copia .env.example a .env.local y configúralo.",
+      "Falta NEXT_PUBLIC_API_BASE_URL. Copia .env.example a .env.local y configúralo (o activa el modo demo con NEXT_PUBLIC_DEMO_MODE=true).",
     );
   }
   return `${API_BASE}${path}`;
