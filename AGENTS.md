@@ -15,3 +15,46 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Commands
+
+Verification battery (run ALL before committing; all must pass):
+
+```bash
+npm test              # vitest: 120 tests, 12 files (src/** and lambda/**)
+npm run lint          # eslint .
+npm run typecheck     # tsc --noEmit — type-checks src/ AND lambda/ (root tsconfig)
+npm run build         # next build
+npm run synth         # cdk synth via `npm --prefix infra` (needs infra/node_modules: npm --prefix infra install first)
+npm run infra:typecheck
+```
+
+Single test file: `npx vitest run src/demo/store.test.ts` (or `npm test -- <path>`).
+
+## Demo mode (local review, no AWS)
+
+- `.env.local` (gitignored) is a copy of the committed `.env.demo.local` with `NEXT_PUBLIC_DEMO_MODE=true`. **Next.js does not load `.env.demo.local`** — only `.env.local`. The demo works with zero AWS resources, credentials or costs.
+- With demo mode on, `src/lib/api.ts` targets the app's own `/api/**` routes (mirrors of the real API Gateway contract, backed by `src/demo/store.ts` in memory). Without it, those routes return 503 `demo_disabled` and the client needs `NEXT_PUBLIC_API_BASE_URL`.
+- `/panel` skips Cognito and uses a fake token; the server-side JWT check lives in API Gateway, not in these routes.
+- Demo data lives in `globalThis` singletons (`src/demo/store.ts`, flows/history in `src/demo/chat.ts`) to survive per-route module isolation — **a dev-server restart wipes the agenda** (expected).
+
+## Architecture facts that are not obvious
+
+- Path alias `@/*` → `src/*` is shared by the Next app **and** `lambda/**` (lambda has no tsconfig of its own; esbuild resolves the root tsconfig paths). Cross-cutting code lives in `src/shared` and `src/domain`; `src/domain` is pure (no AWS imports) and reused by both the Lambdas and the demo store.
+- Chat contract is `{conversationId, message}`: the **history lives on the server** (`CHAT#<id>` items, max 30 messages, 30-day TTL). The client never sends message history.
+- `cacheComponents: true` (next.config.ts): route segment configs `dynamic`/`revalidate`/`fetchCache` **error out**. GET route handlers must call `await connection()` from `next/server` to run per request; POST/PUT/PATCH/DELETE are always dynamic.
+- `amazon-cognito-identity-js` is pinned to **v6** — v10 removed the `CognitoUserPool` API used in `src/lib/auth.ts`.
+
+## Invariants (do not weaken)
+
+- Nothing is ever reported as confirmed unless it was saved: every booking failure responds `confirmed: false`.
+- No double-booking: slots are claimed atomically (DynamoDB transactions; `attribute_not_exists`). The demo store mirrors the same rules.
+- Bedrock never writes DynamoDB — tools run validated backend code only.
+- Attendance only for past appointments; never log names or phones (logs carry ids/codes only).
+- Tests must not hardcode calendar dates: use the `futureOpenDate()`-style helpers (they exist in `src/demo/*.test.ts`) so tests pass on any run date.
+- `src/shared/config/salon.ts` is **fictitious dev config** (marked in-file); never present it as real data.
+
+## Environment notes
+
+- Windows/PowerShell: passing JSON inline to `curl.exe -d '{...}'` gets mangled — write the body to a file and use `-d "@file"` (UTF-8 without BOM for non-ASCII).
+- `docs/` and the README describe the pre-demo contract in places; trust the code and this file over prose.
