@@ -53,11 +53,12 @@ function normalize(text: string): string {
   return text.toLowerCase().normalize("NFC").trim();
 }
 
-/** Versión plegada (sin acentos ni ñ) para casar palabras clave. */
+/** Versión plegada (sin acentos ni ñ, sin puntuación de borde) para casar palabras clave. */
 function fold(text: string): string {
   return normalize(text)
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
 }
 
 function todayKey(): string {
