@@ -1,0 +1,22 @@
+{
+  "name": "destellos-nails-infra",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Infraestructura AWS (CDK) del MVP Destellos Nails - revision local con synth, sin despliegue",
+  "scripts": {
+    "synth": "cdk synth",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy",
+    "typecheck": "tsc --noEmit",
+    "cdk": "cdk"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "aws-cdk": "^2.1150.0",
+    "aws-cdk-lib": "^2.279.0",
+    "constructs": "^10.8.1",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
