@@ -58,12 +58,6 @@ export const updateAppointmentSchema = z.object({
 });
 export type UpdateAppointmentInput = z.infer<typeof updateAppointmentSchema>;
 
-/** Cancelar cita. */
-export const cancelAppointmentSchema = z.object({
-  appointmentId: z.string().min(1).max(64),
-  idempotencyKey: idempotencyKeySchema,
-});
-
 /** Registrar asistencia de una cita pasada. */
 export const attendanceSchema = z.object({
   appointmentId: z.string().min(1).max(64),
@@ -79,14 +73,19 @@ export const availabilityQuerySchema = z.object({
 });
 export type AvailabilityQuery = z.infer<typeof availabilityQuerySchema>;
 
-/** Mensaje de conversación enviado al chat. */
+/**
+ * Petición de chat. El historial de la conversación vive en el SERVIDOR
+ * (ítem CHAT#<conversationId> con TTL): el navegador solo envía el mensaje
+ * nuevo, no la conversación completa.
+ */
+export const chatRequestSchema = z.object({
+  conversationId: z.string().min(8).max(64),
+  message: z.string().min(1, "El mensaje no puede estar vacío").max(4000),
+});
+export type ChatRequest = z.infer<typeof chatRequestSchema>;
+
+/** Mensaje almacenado en el historial del servidor (máx. 30 por conversación). */
 export const chatMessageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   content: z.string().max(4000),
 });
-
-export const chatRequestSchema = z.object({
-  conversationId: z.string().min(8).max(64),
-  messages: z.array(chatMessageSchema).min(1).max(30),
-});
-export type ChatRequest = z.infer<typeof chatRequestSchema>;

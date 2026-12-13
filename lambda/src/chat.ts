@@ -1,17 +1,34 @@
 import { chatRequestSchema } from "@/shared/schemas";
+import type { ChatMessage } from "@/shared/types";
 import { runConversation } from "./chat/converse";
 import { validationError } from "./handlers/common";
 import { json, parseBody, type HttpEventV2, type HttpResult } from "./http";
 import { logError, logInfo, metric } from "./logger";
+import { loadChatHistory, saveChatHistory } from "./repository/db";
 
 /**
  * POST /chat — asistente de reservas (Bedrock Converse API + herramientas).
  *
+ * El historial vive en el servidor (ítem CHAT#<conversationId>, máx. 30
+ * mensajes, TTL 30 días): el cliente solo envía el mensaje nuevo.
+ *
  * - Nunca se registra el contenido de los mensajes (pueden contener nombre y
  *   teléfono): solo conversationId, herramientas y códigos de resultado.
- * - Si Bedrock o las herramientas fallan, se responde 503 indicando que nada
- *   quedó confirmado.
+ * - Si el historial no se puede leer ni escribir ANES de conversar, se
+ *   responde 503 sin ejecutar nada (ninguna herramienta corre, por tanto
+ *   ninguna cita puede quedar confirmada).
+ * - Si Bedrock falla, se responde 503 indicando que no se ha reservado nada.
  */
+
+function storageUnavailable(): HttpResult {
+  return json(503, {
+    error: "storage_error",
+    message:
+      "No se pudo acceder al historial de la conversación: NADA se ha guardado. Inténtalo de nuevo en unos segundos.",
+    confirmed: false,
+  });
+}
+
 export async function handler(event: HttpEventV2): Promise<HttpResult> {
   try {
     const parsed = chatRequestSchema.safeParse(parseBody(event));
@@ -20,8 +37,45 @@ export async function handler(event: HttpEventV2): Promise<HttpResult> {
       return validationError(parsed.error);
     }
 
-    const { conversationId, messages } = parsed.data;
+    const { conversationId, message } = parsed.data;
+
+    // 1) Leer historial: sin lectura fiable no se continúa.
+    let history: ChatMessage[];
+    try {
+      history = await loadChatHistory(conversationId);
+    } catch {
+      metric("ChatRequests", 1, { operation: "chat", result: "history_read_error" });
+      return storageUnavailable();
+    }
+
+    const userMessage: ChatMessage = { role: "user", content: message };
+    const messages: ChatMessage[] = [...history, userMessage];
+
+    // 2) Persistir el mensaje del usuario ANTES de conversar: cualquier fallo
+    //    aquí ocurre antes de ejecutar herramientas, así que no puede haber
+    //    ninguna cita creada ni confirmada.
+    try {
+      await saveChatHistory(conversationId, messages);
+    } catch {
+      metric("ChatRequests", 1, { operation: "chat", result: "history_write_error" });
+      return storageUnavailable();
+    }
+
+    // 3) Conversación con Bedrock (herramientas validadas por el backend).
     const reply = await runConversation(conversationId, messages);
+
+    // 4) Guardar la respuesta del asistente. Si esto falla, la respuesta
+    //    sigue siendo válida (las herramientas ya persistieron en DynamoDB):
+    //    se registra el fallo pero se responde 200 con la respuesta real.
+    try {
+      await saveChatHistory(conversationId, [
+        ...messages,
+        { role: "assistant", content: reply },
+      ]);
+    } catch {
+      metric("ChatRequests", 1, { operation: "chat", result: "history_reply_error" });
+      logError("historial_respuesta_no_guardado", { conversationId });
+    }
 
     metric("ChatRequests", 1, { operation: "chat", result: "ok" });
     // Sin contenido del mensaje: minimización de datos personales.
@@ -44,7 +98,7 @@ export async function handler(event: HttpEventV2): Promise<HttpResult> {
     return json(503, {
       error: "chat_unavailable",
       message:
-        "El asistente no está disponible ahora mismo y no se ha guardado nada. Prueba en unos minutos o llámanos al salón.",
+        "El asistente no está disponible ahora mismo y no se ha reservado nada. Prueba en unos minutos o llámanos al salón.",
       confirmed: false,
     });
   }

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { addDaysToDateKey, SALON_SCHEDULE } from "@/domain/schedule";
 import { isoWithOffset, localDateKey, zonedToUtc } from "@/domain/timezone";
 import type { ChatMessage } from "@/shared/types";
-import { resetDemoChatFlows, runDemoChat } from "./chat";
+import { appendDemoHistory, getDemoHistory, resetDemoChatFlows, runDemoChat } from "./chat";
 import { createAppointment, listAppointments, resetDemoStore } from "./store";
 
 /**
@@ -45,6 +45,27 @@ function createFutureAppointment(
 beforeEach(() => {
   resetDemoStore();
   resetDemoChatFlows();
+});
+
+describe("historial servidor-side (demo)", () => {
+  it("guarda los mensajes y recorta a los 30 más recientes", () => {
+    const cid = "c-historial";
+    for (let i = 0; i < 35; i++) {
+      appendDemoHistory(cid, { role: "user", content: `mensaje ${i}` });
+    }
+    const history = getDemoHistory(cid);
+    expect(history).toHaveLength(30);
+    expect(history[0].content).toBe("mensaje 5");
+    expect(history[29].content).toBe("mensaje 34");
+  });
+
+  it("aisla el historial por conversación", () => {
+    appendDemoHistory("c-a", { role: "user", content: "para a" });
+    appendDemoHistory("c-b", { role: "user", content: "para b" });
+    expect(getDemoHistory("c-a")).toHaveLength(1);
+    expect(getDemoHistory("c-b")[0].content).toBe("para b");
+    expect(getDemoHistory("c-inexistente")).toEqual([]);
+  });
 });
 
 describe("intenciones del chat demo", () => {

@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { Appointment } from "@/shared/types";
 import {
+  chatPk,
   fromItem,
   hashIdempotencyKey,
   idempotencyPk,
   slotKeyParts,
   startGsiSk,
   toItem,
+  trimChatHistory,
+  chatHistoryTtl,
 } from "./items";
 
 const appointment: Appointment = {
@@ -61,5 +64,34 @@ describe("items", () => {
     expect(a).not.toBe(c);
     expect(a).toMatch(/^[0-9a-f]{64}$/);
     expect(idempotencyPk(a)).toBe(`IDEMP#${a}`);
+  });
+});
+
+describe("historial de chat (CHT# con TTL)", () => {
+  it("la clave del historial usa el prefijo CHAT#", () => {
+    expect(chatPk("conv-12345678")).toBe("CHAT#conv-12345678");
+  });
+
+  it("recorta el historial a los 30 mensajes más recientes", () => {
+    const messages = Array.from({ length: 45 }, (_, i) => ({
+      role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
+      content: `mensaje ${i}`,
+    }));
+    const trimmed = trimChatHistory(messages);
+    expect(trimmed).toHaveLength(30);
+    expect(trimmed[0].content).toBe("mensaje 15");
+    expect(trimmed[29].content).toBe("mensaje 44");
+  });
+
+  it("no recorta historiales cortos", () => {
+    const messages = [{ role: "user" as const, content: "hola" }];
+    expect(trimChatHistory(messages)).toEqual(messages);
+  });
+
+  it("el TTL es ahora + 30 días en segundos", () => {
+    const nowMs = Date.parse("2026-12-13T00:00:00.000Z");
+    const ttl = chatHistoryTtl(nowMs);
+    expect(ttl).toBe(Math.floor(nowMs / 1000) + 30 * 24 * 3600);
+    expect(ttl).toBeGreaterThan(Math.floor(nowMs / 1000));
   });
 });

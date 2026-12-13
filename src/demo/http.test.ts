@@ -95,7 +95,7 @@ describe("parseBody", () => {
 
 describe("validationError", () => {
   it("devuelve 400 con el motivo de validación (sin datos personales)", async () => {
-    const parsed = chatRequestSchema.safeParse({ conversationId: "corto", messages: [] });
+    const parsed = chatRequestSchema.safeParse({ conversationId: "corto", message: "" });
     expect(parsed.success).toBe(false);
     if (parsed.success) return;
 

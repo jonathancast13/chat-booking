@@ -2,19 +2,23 @@ import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import {
   DynamoDBDocumentClient,
   GetCommand,
+  PutCommand,
   QueryCommand,
   TransactWriteCommand,
   UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
-import type { Appointment, AttendanceStatus } from "@/shared/types";
+import type { Appointment, AttendanceStatus, ChatMessage } from "@/shared/types";
 import { logError } from "../logger";
 import {
   appointmentPk,
+  chatHistoryTtl,
+  chatPk,
   fromItem,
   hashIdempotencyKey,
   idempotencyPk,
   META_SK,
   slotPk,
+  trimChatHistory,
   type AppointmentItem,
 } from "./items";
 import {
@@ -285,5 +289,55 @@ export async function setAttendance(
     }
     logStorageError("set_attendance", error);
     return { ok: false, failure: "storage_error" };
+  }
+}
+
+// ---------------------------------------------------------- historial de chat
+
+/**
+ * Historial de la conversación (ítem CHAT#<id> con TTL de 30 días).
+ * Ambas funciones LANZAN ante un fallo de almacenamiento: el llamador
+ * responde 503 sin presentar nada como confirmado.
+ */
+
+/** Últimos N mensajes de la conversación; [] si aún no existe. */
+export async function loadChatHistory(conversationId: string): Promise<ChatMessage[]> {
+  try {
+    const result = await docClient.send(
+      new GetCommand({
+        TableName: table(),
+        Key: { PK: chatPk(conversationId), SK: META_SK },
+        ProjectionExpression: "messages",
+      }),
+    );
+    const messages = result.Item?.messages;
+    return Array.isArray(messages) ? (messages as ChatMessage[]) : [];
+  } catch (error) {
+    logStorageError("load_chat_history", error);
+    throw error;
+  }
+}
+
+/** Guarda el historial recortado (más recientes) con TTL de 30 días. */
+export async function saveChatHistory(
+  conversationId: string,
+  messages: ChatMessage[],
+): Promise<void> {
+  try {
+    await docClient.send(
+      new PutCommand({
+        TableName: table(),
+        Item: {
+          PK: chatPk(conversationId),
+          SK: META_SK,
+          messages: trimChatHistory(messages),
+          ttl: chatHistoryTtl(),
+          updatedAt: new Date().toISOString(),
+        },
+      }),
+    );
+  } catch (error) {
+    logStorageError("save_chat_history", error);
+    throw error;
   }
 }

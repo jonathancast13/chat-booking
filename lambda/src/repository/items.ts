@@ -17,6 +17,23 @@ export const appointmentPk = (id: string): string => `APPT#${id}`;
 export const dayGsiPk = (dateKey: string): string => `DAY#${dateKey}`;
 export const slotPk = (dateKey: string): string => `SLOT#${dateKey}`;
 export const idempotencyPk = (hash: string): string => `IDEMP#${hash}`;
+/** Historial de conversación: PK=CHAT#<conversationId> SK=META (con TTL). */
+export const chatPk = (conversationId: string): string => `CHAT#${conversationId}`;
+
+/** Máximo de mensajes guardados por conversación (los más recientes). */
+export const CHAT_HISTORY_LIMIT = 30;
+/** Retención del historial en DynamoDB (días); el atributo ttl lo gestiona la tabla. */
+export const CHAT_HISTORY_TTL_DAYS = 30;
+
+/** Recorta el historial a los últimos `limit` mensajes. */
+export function trimChatHistory<T>(messages: T[], limit = CHAT_HISTORY_LIMIT): T[] {
+  return messages.length > limit ? messages.slice(messages.length - limit) : messages;
+}
+
+/** TTL del ítem de historial: instante actual + 30 días, en segundos epoch. */
+export function chatHistoryTtl(nowMs: number = Date.now()): number {
+  return Math.floor(nowMs / 1000) + CHAT_HISTORY_TTL_DAYS * 24 * 3600;
+}
 
 /** Orden lexicográfico por inicio de cita (segundos epoch con relleno). */
 export function startGsiSk(startAtIso: string): string {

@@ -10,9 +10,11 @@ const GREETING: ChatMessage = {
     "¡Hola! Soy el asistente de Destellos Nails 🌸 Puedo resolver dudas sobre servicios y horarios, y ayudarte a reservar, cambiar o cancelar tu cita. ¿En qué te ayudo?",
 };
 
-const MAX_HISTORY = 20;
-
-/** Ventana de conversación con el asistente (POST /chat). */
+/**
+ * Ventana de conversación con el asistente (POST /chat).
+ * El historial lo guarda el servidor: aquí solo se muestra y se envía el
+ * mensaje nuevo (`{ conversationId, message }`).
+ */
 export function ChatWindow() {
   const [messages, setMessages] = useState<ChatMessage[]>([GREETING]);
   const [input, setInput] = useState("");
@@ -44,7 +46,7 @@ export function ChatWindow() {
     try {
       const data = await sendChatMessage({
         conversationId: conversationIdRef.current,
-        messages: next.slice(-MAX_HISTORY),
+        message: text,
       });
       setMessages((current) => [...current, { role: "assistant", content: data.reply }]);
     } catch (error) {

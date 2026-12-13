@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  chatMessageSchema,
   chatRequestSchema,
   createAppointmentSchema,
   updateAppointmentSchema,
@@ -57,27 +58,45 @@ describe("updateAppointmentSchema", () => {
 });
 
 describe("chatRequestSchema", () => {
-  it("acepta historial de mensajes válido", () => {
+  it("acepta el mensaje nuevo con su conversationId (historial en el servidor)", () => {
     const parsed = chatRequestSchema.parse({
       conversationId: "conv-12345678",
-      messages: [
-        { role: "user", content: "Hola" },
-        { role: "assistant", content: "¡Hola!" },
-      ],
+      message: "Hola, quiero reservar",
     });
-    expect(parsed.messages).toHaveLength(2);
+    expect(parsed.message).toBe("Hola, quiero reservar");
   });
 
-  it("rechaza historial vacío o roles desconocidos", () => {
+  it("rechaza message vacío o demasiado largo", () => {
     expect(
-      chatRequestSchema.safeParse({ conversationId: "conv-12345678", messages: [] })
+      chatRequestSchema.safeParse({ conversationId: "conv-12345678", message: "" })
         .success,
     ).toBe(false);
     expect(
       chatRequestSchema.safeParse({
         conversationId: "conv-12345678",
-        messages: [{ role: "bot", content: "x" }],
+        message: "x".repeat(4001),
       }).success,
+    ).toBe(false);
+  });
+
+  it("rechaza conversationId ausente o demasiado corto", () => {
+    expect(chatRequestSchema.safeParse({ message: "hola" }).success).toBe(false);
+    expect(
+      chatRequestSchema.safeParse({ conversationId: "corto", message: "hola" }).success,
+    ).toBe(false);
+  });
+});
+
+describe("chatMessageSchema", () => {
+  it("valida los roles del historial almacenado en el servidor", () => {
+    expect(
+      chatMessageSchema.safeParse({ role: "user", content: "hola" }).success,
+    ).toBe(true);
+    expect(
+      chatMessageSchema.safeParse({ role: "assistant", content: "¡hola!" }).success,
+    ).toBe(true);
+    expect(
+      chatMessageSchema.safeParse({ role: "bot", content: "x" }).success,
     ).toBe(false);
   });
 });

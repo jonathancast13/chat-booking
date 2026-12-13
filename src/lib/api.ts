@@ -2,7 +2,6 @@ import type {
   Appointment,
   AttendanceStatus,
   AvailabilitySlot,
-  ChatMessage,
 } from "@/shared/types";
 import { isDemoMode } from "@/demo/mode";
 
@@ -115,7 +114,7 @@ export function fetchAvailability(params: {
 
 export function sendChatMessage(payload: {
   conversationId: string;
-  messages: ChatMessage[];
+  message: string;
 }): Promise<{ conversationId: string; reply: string }> {
   return request("/chat", {
     method: "POST",

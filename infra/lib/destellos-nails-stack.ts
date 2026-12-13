@@ -42,6 +42,10 @@ export class DestellosNailsStack extends Stack {
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
+      // Retención automática de ítems con atributo `ttl` (epoch seconds).
+      // Lo usan los historiales de chat CHAT# (30 días); las citas NO tienen
+      // ttl y se conservan como histórico de agenda.
+      timeToLiveAttribute: "ttl",
       // Entorno de piloto: permite limpiar el entorno de pruebas.
       removalPolicy: RemovalPolicy.DESTROY,
     });
@@ -234,6 +238,18 @@ export class DestellosNailsStack extends Stack {
         methods: route.methods,
         integration: apiIntegration,
         authorizer: jwtAuthorizer,
+      });
+    }
+
+    // ------------------------------------------------- limitación de tráfico
+    // Throttling por defecto en la etapa ($default): protege las Lambdas y
+    // Bedrock ante picos o abusos. 20 peticiones/s con ráfaga de 40 basta
+    // de sobra para el piloto (una sola persona reservando a la vez).
+    const cfnStage = httpApi.defaultStage?.node.defaultChild;
+    if (cfnStage instanceof apigwv2.CfnStage) {
+      cfnStage.addPropertyOverride("DefaultRouteSettings", {
+        ThrottlingRateLimit: 20,
+        ThrottlingBurstLimit: 40,
       });
     }
 

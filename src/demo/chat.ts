@@ -46,6 +46,28 @@ function flows(): Map<string, Flow> {
   return global[key] as Map<string, Flow>;
 }
 
+/** Máximo de mensajes en el historial del servidor (igual que el backend real). */
+const HISTORY_LIMIT = 30;
+
+function historyStore(): Map<string, ChatMessage[]> {
+  const key = "__destellosDemoChatHistory";
+  const global = globalThis as Record<string, unknown>;
+  if (!global[key]) global[key] = new Map<string, ChatMessage[]>();
+  return global[key] as Map<string, ChatMessage[]>;
+}
+
+/** Añade un mensaje al historial de la conversación (máx. 30, con recorte). */
+export function appendDemoHistory(conversationId: string, message: ChatMessage): void {
+  const store = historyStore();
+  const list = [...(store.get(conversationId) ?? []), message];
+  store.set(conversationId, list.length > HISTORY_LIMIT ? list.slice(-HISTORY_LIMIT) : list);
+}
+
+/** Historial guardado del servidor (para pruebas y paridad de contrato). */
+export function getDemoHistory(conversationId: string): ChatMessage[] {
+  return [...(historyStore().get(conversationId) ?? [])];
+}
+
 // ------------------------------------------------------------- utilidades
 
 /** Minúsculas + NFC: conserva ñ y acentos (para fechas y nombres). */
@@ -522,4 +544,5 @@ export function runDemoChat(conversationId: string, messages: ChatMessage[]): st
 /** Solo para pruebas: limpia los flujos de conversación. */
 export function resetDemoChatFlows(): void {
   flows().clear();
+  historyStore().clear();
 }
