@@ -1,0 +1,74 @@
+import {
+  AuthenticationDetails,
+  CognitoUser,
+  CognitoUserPool,
+  type CognitoUserSession,
+} from "amazon-cognito-identity-js";
+
+/**
+ * Autenticación de la dueña con Amazon Cognito (SRP).
+ * Solo se usan los valores PÚBLICOS del pool/cliente (no hay secretos en el
+ * navegador); la autorización real se valida en el servidor (API Gateway
+ * JWT authorizer) antes de tocar la agenda.
+ */
+
+const userPoolId = process.env.NEXT_PUBLIC_COGNITO_USER_POOL_ID;
+const clientId = process.env.NEXT_PUBLIC_COGNITO_CLIENT_ID;
+
+export function isAuthConfigured(): boolean {
+  return Boolean(userPoolId && clientId);
+}
+
+function getPool(): CognitoUserPool {
+  if (!userPoolId || !clientId) {
+    throw new Error(
+      "Falta configuración de Cognito (NEXT_PUBLIC_COGNITO_USER_POOL_ID / CLIENT_ID).",
+    );
+  }
+  return new CognitoUserPool({ UserPoolId: userPoolId, ClientId: clientId });
+}
+
+export function signIn(email: string, password: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const user = new CognitoUser({ Username: email, Pool: getPool() });
+    const details = new AuthenticationDetails({ Username: email, Password: password });
+    user.authenticateUser(details, {
+      onSuccess: (session) => {
+        const token = session.getIdToken().getJwtToken();
+        if (token) resolve(token);
+        else reject(new Error("No se pudo obtener el token de sesión."));
+      },
+      onFailure: (error) => {
+        reject(new Error(error?.message ?? "No se pudo iniciar sesión."));
+      },
+      newPasswordRequired: () => {
+        reject(
+          new Error(
+            "Debes cambiar tu contraseña temporal antes de continuar (cambiala en Cognito).",
+          ),
+        );
+      },
+    });
+  });
+}
+
+/** Devuelve un idToken válido, refrescando la sesión si es necesario. */
+export async function getCurrentIdToken(): Promise<string | null> {
+  if (!isAuthConfigured()) return null;
+  const user = getPool().getCurrentUser();
+  if (!user) return null;
+  return new Promise((resolve) => {
+    user.getSession((error: Error | null, session: CognitoUserSession | null) => {
+      if (error || !session?.isValid()) {
+        resolve(null);
+        return;
+      }
+      resolve(session.getIdToken().getJwtToken() ?? null);
+    });
+  });
+}
+
+export function signOut(): void {
+  if (!isAuthConfigured()) return;
+  getPool().getCurrentUser()?.signOut();
+}
