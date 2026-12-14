@@ -1,4 +1,6 @@
 import Link from "next/link";
+import Image from "next/image";
+import { getCatalogImage } from "@/shared/config/catalog";
 import {
   APPOINTMENT_MARGIN_MINUTES,
   CANCEL_MIN_LEAD_HOURS,
@@ -91,16 +93,30 @@ export default function HomePage() {
 
       <section className="mx-auto max-w-5xl px-4 py-10">
         <h2 className="text-xl font-semibold">Servicios</h2>
-        <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-          {baseServices.map((s) => (
-            <li
-              key={s.id}
-              className="flex items-center justify-between rounded-lg border border-neutral-200 bg-white px-4 py-3"
-            >
-              <span>{s.name}</span>
-              <span className="text-sm text-neutral-500">{s.durationMinutes} min</span>
-            </li>
-          ))}
+        <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {baseServices.map((s) => {
+            const image = getCatalogImage(s.id);
+            return (
+              <li
+                key={s.id}
+                className="overflow-hidden rounded-lg border border-neutral-200 bg-white"
+              >
+                <div className="relative aspect-[4/3] w-full bg-neutral-100">
+                  <Image
+                    src={image.src}
+                    alt={image.alt}
+                    fill
+                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                    className="object-cover"
+                  />
+                </div>
+                <div className="flex items-center justify-between px-4 py-3">
+                  <span>{s.name}</span>
+                  <span className="text-sm text-neutral-500">{s.durationMinutes} min</span>
+                </div>
+              </li>
+            );
+          })}
         </ul>
         {addons.length > 0 && (
           <p className="mt-3 text-sm text-neutral-500">
