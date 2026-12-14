@@ -1,9 +1,9 @@
 /**
  * CONFIGURACIÓN FICTICIA DE DESARROLLO — Catálogo de imágenes
  * ---------------------------------------------------------------------------
- * Imágenes de los servicios en `public/images/catalog/`. Son PLACEHOLDERS
- * generados para desarrollo local; sustituir por fotos reales del salón
- * reemplazando el archivo con el mismo nombre (sin tocar código).
+ * Imágenes de los servicios en `public/images/catalog/` (JPEG reales del
+ * salón, ≤1600px de ancho). Para cambiar una foto, sustituir el archivo
+ * con el mismo nombre (sin tocar código).
  * ---------------------------------------------------------------------------
  *
  * Punto único de verdad de las imágenes: los componentes consultan
@@ -19,7 +19,7 @@ export interface CatalogImage {
 
 /** Imagen de respaldo para servicios sin foto propia. */
 export const CATALOG_FALLBACK: CatalogImage = {
-  src: "/images/catalog/fallback.png",
+  src: "/images/catalog/fallback.jpg",
   alt: "Servicio de Destellos Nails",
 };
 
@@ -30,23 +30,23 @@ export const CATALOG_FALLBACK: CatalogImage = {
  */
 export const CATALOG_IMAGES: Record<string, CatalogImage> = {
   "manicura-basica": {
-    src: "/images/catalog/manicura-basica.png",
+    src: "/images/catalog/manicura-basica.jpg",
     alt: "Manicura básica con esmalte nude rosa sobre toalla de crema",
   },
   "manicura-semipermanente": {
-    src: "/images/catalog/manicura-semipermanente.png",
+    src: "/images/catalog/manicura-semipermanente.jpg",
     alt: "Manicura semipermanente blanca lechosa con brillo sobre mesa de mármol",
   },
   "retirada-esmalte-semipermanente": {
-    src: "/images/catalog/retirada-esmalte-semipermanente.png",
+    src: "/images/catalog/retirada-esmalte-semipermanente.jpg",
     alt: "Retirada de esmalte semipermanente con quitaesmalte suave",
   },
   "extension-unas": {
-    src: "/images/catalog/extension-unas.png",
+    src: "/images/catalog/extension-unas.jpg",
     alt: "Uñas alargadas con esmalte rosa suave y punta francesa",
   },
   "relleno-unas": {
-    src: "/images/catalog/relleno-unas.png",
+    src: "/images/catalog/relleno-unas.jpg",
     alt: "Relleno de uñas con herramientas de manicura y brillo sutil",
   },
 };

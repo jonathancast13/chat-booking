@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { SERVICES } from "./salon";
@@ -15,6 +15,12 @@ const PUBLIC_DIR = path.join(process.cwd(), "public");
 function publicFileExists(publicPath: string): boolean {
   expect(publicPath.startsWith("/images/catalog/")).toBe(true);
   return existsSync(path.join(PUBLIC_DIR, publicPath.slice(1)));
+}
+
+/** Comprueba que el contenido es realmente JPEG (FF D8 FF), no solo la extensión. */
+function isRealJpeg(publicPath: string): boolean {
+  const buf = readFileSync(path.join(PUBLIC_DIR, publicPath.slice(1)));
+  return buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
 }
 
 describe("CATALOG_IMAGES", () => {
@@ -48,14 +54,22 @@ describe("CATALOG_IMAGES", () => {
         `archivo inexistente para ${serviceId}: ${image.src}`,
       ).toBe(true);
     }
-    expect(publicFileExists(CATALOG_FALLBACK.src), "falta fallback.png").toBe(true);
+    expect(publicFileExists(CATALOG_FALLBACK.src), "falta fallback.jpg").toBe(true);
+  });
+
+  it("los archivos referenciados son JPEG reales (magic bytes)", () => {
+    const entries = [...Object.values(CATALOG_IMAGES), CATALOG_FALLBACK];
+    for (const image of entries) {
+      expect(image.src, `extensión no .jpg: ${image.src}`).toMatch(/\.jpg$/);
+      expect(isRealJpeg(image.src), `no es JPEG real: ${image.src}`).toBe(true);
+    }
   });
 });
 
 describe("getCatalogImage", () => {
   it("devuelve la foto del servicio si existe", () => {
     expect(getCatalogImage("manicura-basica").src).toBe(
-      "/images/catalog/manicura-basica.png",
+      "/images/catalog/manicura-basica.jpg",
     );
   });
 
