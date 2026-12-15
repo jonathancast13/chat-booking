@@ -14,9 +14,11 @@
   bloqueado en consola (la API por CLI funciona, pero habilitar el modelo no).
 - Node.js 22+ (ver `.nvmrc`) y `npm install` en la raíz y en `infra/`.
 - Python no es necesario (CDK usa `npx tsx`).
-- **Model access** habilitado en Bedrock para
-  `anthropic.claude-sonnet-4-6` (consola → Bedrock → Model access →
-  *Request access*; es gratis y no invoca nada).
+- **Model access** habilitado en Bedrock para `eu.anthropic.claude-sonnet-4-6`
+  (consola → Bedrock → Model access → rellenar el formulario de caso de uso de
+  Anthropic; es gratis y tarda ~15 min en propagarse). Se usa el **inference
+  profile** `eu.anthropic.claude-sonnet-4-6` (mantén datos en la UE): el ID de
+  modelo base `anthropic.claude-sonnet-4-6` rechaza on-demand throughput, y
   `anthropic.claude-sonnet-4-20250514-v1:0` está retirado (end of life).
 
 ## 1. Infraestructura con CDK
