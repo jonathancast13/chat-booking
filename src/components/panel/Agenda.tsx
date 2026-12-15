@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { SERVICES, type Weekday } from "@/shared/config/salon";
+import { SERVICES } from "@/shared/config/salon";
 import type { Appointment } from "@/shared/types";
 import {
   cancelAppointment,
@@ -11,73 +11,35 @@ import {
   type ServicesResponse,
 } from "@/lib/api";
 import { AppointmentForm } from "./AppointmentForm";
+import { CalendarMonth } from "./CalendarMonth";
+import {
+  addDays,
+  appointmentsOnDate,
+  dayLabel,
+  formatTime,
+  monthBounds,
+  monthGrid,
+  monthKeyOf,
+  todayKey,
+} from "./calendar";
 
 /**
- * Agenda del panel: navegación por día, listado de citas (con origen y
- * asistencia), creación/modificación/cancelación y registro de asistencia
- * de citas terminadas. Todas las acciones pasan por la API protegida
- * (JWT de Cognito validado en el servidor); el navegador no toca DynamoDB.
+ * Agenda del panel: calendario mensual + listado del día seleccionado, con
+ * creación/modificación/cancelación y registro de asistencia de citas
+ * terminadas. La API se consulta por rango mensual (`from`/`to`).
+ * Las citas canceladas se ocultan del calendario y del listado, dejando su
+ * hueco reservado.
  */
-
-const WEEKDAY_LABELS: Record<Weekday, string> = {
-  mon: "lunes",
-  tue: "martes",
-  wed: "miércoles",
-  thu: "jueves",
-  fri: "viernes",
-  sat: "sábado",
-  sun: "domingo",
-};
-
-/** Suma días a una fecha local YYYY-MM-DD (aritmética en UTC, sin DST). */
-function addDays(dateKey: string, days: number): string {
-  const base = Date.parse(`${dateKey}T00:00:00Z`);
-  return new Date(base + days * 24 * 3600 * 1000).toISOString().slice(0, 10);
-}
-
-function todayKey(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Madrid",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
-
-function dayLabel(dateKey: string): string {
-  const weekday = weekdayKey(dateKey);
-  const formatted = new Intl.DateTimeFormat("es-ES", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(new Date(`${dateKey}T12:00:00Z`));
-  return `${WEEKDAY_LABELS[weekday]} ${formatted}`;
-}
-
-function weekdayKey(dateKey: string): Weekday {
-  const keys: Weekday[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-  const index = new Date(`${dateKey}T12:00:00Z`).getUTCDay();
-  return keys[index];
-}
-
-function formatTime(iso: string): string {
-  return new Intl.DateTimeFormat("es-ES", {
-    timeZone: "Europe/Madrid",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(iso));
-}
 
 function serviceLabel(id: string): string {
   return SERVICES.find((s) => s.id === id)?.name ?? id;
 }
 
 const STATUS_BADGES: Record<string, string> = {
-  confirmed: "bg-emerald-100 text-emerald-800",
-  cancelled: "bg-neutral-200 text-neutral-600",
-  attended: "bg-sky-100 text-sky-800",
-  no_show: "bg-red-100 text-red-700",
-  pending: "bg-amber-100 text-amber-800",
+  confirmed: "border border-emerald-400/30 bg-emerald-500/15 text-emerald-300",
+  attended: "border border-sky-400/30 bg-sky-500/15 text-sky-300",
+  no_show: "border border-red-400/30 bg-red-500/15 text-red-300",
+  pending: "border border-amber-400/30 bg-amber-500/15 text-amber-300",
 };
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -96,17 +58,18 @@ interface Props {
   onSignOut: () => void;
 }
 
-interface DayData {
-  date: string;
+interface MonthData {
+  month: string;
   appointments: Appointment[];
-  /** Instante en que se cargó el día: base para "cita terminada". */
+  /** Instante en que se cargó el mes: base para "cita terminada". */
   now: number;
 }
 
 export function Agenda({ idToken, onSignOut }: Props) {
   const [date, setDate] = useState(todayKey());
+  const [month, setMonth] = useState(() => monthKeyOf(todayKey()));
   const [services, setServices] = useState<ServicesResponse | null>(null);
-  const [dayData, setDayData] = useState<DayData | null>(null);
+  const [monthData, setMonthData] = useState<MonthData | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -115,28 +78,37 @@ export function Agenda({ idToken, onSignOut }: Props) {
 
   useEffect(() => {
     let cancelled = false;
-    listAppointments(idToken, date, date)
+    const { from, to } = monthBounds(month);
+    listAppointments(idToken, from, to)
       .then((response) => {
         if (!cancelled) {
           // `now` se captura aquí (callback), nunca durante el render.
-          setDayData({ date, appointments: response.appointments, now: Date.now() });
+          setMonthData({ month, appointments: response.appointments, now: Date.now() });
         }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "No se pudo leer la agenda.");
+          setError(
+            err instanceof Error
+              ? err.message
+              : "No se pudo leer la agenda. Inténtalo de nuevo.",
+          );
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [idToken, date, reloadToken]);
+  }, [idToken, month, reloadToken]);
 
   useEffect(() => {
     fetchServices()
       .then(setServices)
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "No se pudieron cargar los servicios.");
+        setError(
+          err instanceof Error
+            ? err.message
+            : "No se pudieron cargar los servicios. Inténtalo de nuevo.",
+        );
       });
   }, []);
 
@@ -148,73 +120,110 @@ export function Agenda({ idToken, onSignOut }: Props) {
       setNotice(successMessage);
       setReloadToken((token) => token + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "La operación no se completó.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "La operación no se completó. Inténtalo de nuevo.",
+      );
     }
   }
 
   // Carga derivada: sin setState síncrono en efectos.
-  const loaded = dayData?.date === date;
-  const appointments = loaded ? dayData.appointments : [];
-  const now = loaded ? dayData.now : 0;
+  const loaded = monthData?.month === month;
+  const monthAppointments = loaded ? monthData.appointments : [];
+  const now = loaded ? monthData.now : 0;
   const loading = !loaded;
+  const appointments = appointmentsOnDate(monthAppointments, date);
+  const confirmed = appointments.filter((a) => a.status === "confirmed");
+  const days = monthGrid(month, monthAppointments, todayKey(), now);
 
   /** Solo se registra asistencia de citas terminadas (regla del piloto). */
-  const pastAppointments = appointments.filter(
-    (a) =>
-      a.status === "confirmed" &&
-      Date.parse(a.startAt) + a.durationMinutes * 60000 < now,
+  const pastAppointments = confirmed.filter(
+    (a) => Date.parse(a.startAt) + a.durationMinutes * 60000 < now,
   );
   const pendingAttendance = pastAppointments.filter((a) => a.attendance === "pending");
+
+  function selectDate(dateKey: string) {
+    setDate(dateKey);
+    const targetMonth = monthKeyOf(dateKey);
+    if (targetMonth !== month) setMonth(targetMonth);
+  }
+
+  function goToToday() {
+    const today = todayKey();
+    setDate(today);
+    setMonth(monthKeyOf(today));
+  }
 
   return (
     <div className="space-y-4">
       {/* ---------------------------------------------------------- cabecera */}
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold">Agenda</h1>
+        <h1 className="font-display text-3xl text-paper">Agenda</h1>
         <div className="flex items-center gap-3 text-sm">
-          <span className="text-neutral-500">Destellos Nails</span>
+          <span
+            translate="no"
+            className="hidden font-serif text-sm italic text-gold-light sm:inline"
+          >
+            Destellos Nails
+          </span>
           <button
             type="button"
             onClick={onSignOut}
-            className="rounded-full border border-neutral-300 px-3 py-1 hover:bg-neutral-100"
+            className="min-h-[40px] touch-manipulation rounded-full border border-gold/40 px-4 py-1.5 text-paper/80 transition-colors hover:border-gold hover:text-paper"
           >
             Cerrar sesión
           </button>
         </div>
       </header>
 
-      {/* ------------------------------------------------------ navegación */}
-      <div className="flex items-center justify-between rounded-xl border border-neutral-200 bg-white p-3 shadow-sm">
-        <button
-          type="button"
-          onClick={() => setDate((current) => addDays(current, -1))}
-          className="rounded-lg px-3 py-1 text-sm hover:bg-neutral-100"
-          aria-label="Día anterior"
-        >
-          ← Anterior
-        </button>
-        <div className="text-center">
-          <p className="font-medium capitalize">{dayLabel(date)}</p>
+      {/* --------------------------------------------------------- calendario */}
+      <CalendarMonth
+        month={month}
+        days={days}
+        selectedDate={date}
+        onSelectDate={selectDate}
+        onChangeMonth={setMonth}
+        onToday={goToToday}
+      />
+
+      {/* ------------------------------------------------------ navegación día */}
+      <div className="rounded-2xl border border-gold/25 bg-ink-raise p-3">
+        <p className="text-center font-serif text-lg text-paper">{dayLabel(date)}</p>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => selectDate(addDays(date, -1))}
+            className="flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl px-2.5 text-sm text-paper/70 transition-colors hover:bg-white/10 hover:text-paper"
+            aria-label="Día anterior"
+          >
+            <span aria-hidden="true">←</span>
+            <span className="hidden sm:inline">Anterior</span>
+          </button>
           <input
             type="date"
             value={date}
-            onChange={(event) => setDate(event.target.value)}
-            className="mt-1 rounded border border-neutral-200 px-2 py-1 text-xs text-neutral-500"
+            onChange={(event) => selectDate(event.target.value)}
+            className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-gold/30 bg-ink px-2 text-center text-xs tabular-nums text-paper/80 sm:max-w-[11rem] sm:text-sm"
             aria-label="Elegir fecha"
           />
+          <button
+            type="button"
+            onClick={() => selectDate(addDays(date, 1))}
+            className="flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl px-2.5 text-sm text-paper/70 transition-colors hover:bg-white/10 hover:text-paper"
+            aria-label="Día siguiente"
+          >
+            <span className="hidden sm:inline">Siguiente</span>
+            <span aria-hidden="true">→</span>
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setDate((current) => addDays(current, 1))}
-          className="rounded-lg px-3 py-1 text-sm hover:bg-neutral-100"
-          aria-label="Día siguiente"
-        >
-          Siguiente →
-        </button>
       </div>
 
       {pendingAttendance.length > 0 && (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        <p
+          role="status"
+          className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-200"
+        >
           {pendingAttendance.length} cita{pendingAttendance.length > 1 ? "s" : ""} de
           este día pasada{pendingAttendance.length > 1 ? "s" : ""} sin marcar
           asistencia.
@@ -222,10 +231,18 @@ export function Agenda({ idToken, onSignOut }: Props) {
       )}
 
       {error && (
-        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
+        <p
+          role="alert"
+          className="rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2.5 text-sm text-red-100"
+        >
+          {error}
+        </p>
       )}
       {notice && (
-        <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+        <p
+          role="status"
+          className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-3 py-2.5 text-sm text-emerald-200"
+        >
           {notice}
         </p>
       )}
@@ -255,7 +272,7 @@ export function Agenda({ idToken, onSignOut }: Props) {
             setEditing(null);
             setFormMode("create");
           }}
-          className="rounded-lg bg-neutral-900 px-4 py-2 text-sm text-white"
+          className="min-h-[44px] touch-manipulation rounded-full bg-gold px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-gold-light"
         >
           + Nueva cita
         </button>
@@ -263,52 +280,65 @@ export function Agenda({ idToken, onSignOut }: Props) {
 
       {/* ------------------------------------------------------------ listado */}
       <section className="space-y-3">
-        <h2 className="text-sm font-medium text-neutral-500">
-          Citas del día ({appointments.length})
+        <h2 className="flex items-baseline gap-2">
+          <span className="font-serif text-lg text-paper">Citas del día</span>
+          <span className="font-mono text-xs tabular-nums text-gold">
+            {confirmed.length}
+          </span>
         </h2>
 
         {loading ? (
-          <p className="rounded-xl border border-neutral-200 bg-white p-4 text-sm text-neutral-400">
+          <p className="rounded-2xl border border-gold/20 bg-ink-raise p-4 text-sm text-paper/50">
             Cargando agenda…
           </p>
         ) : appointments.length === 0 ? (
-          <p className="rounded-xl border border-neutral-200 bg-white p-4 text-sm text-neutral-500">
+          <p className="rounded-2xl border border-gold/20 bg-ink-raise p-4 text-sm text-paper/50">
             No hay citas para este día.
           </p>
         ) : (
           <ul className="space-y-3">
             {appointments.map((appointment) => {
+              // Cancelada: se elimina del listado dejando su hueco reservado.
+              if (appointment.status === "cancelled") {
+                return (
+                  <li
+                    key={appointment.id}
+                    aria-hidden="true"
+                    className="min-h-[96px] rounded-2xl border border-dashed border-white/10"
+                  />
+                );
+              }
+
               const isPast =
                 Date.parse(appointment.startAt) +
                   appointment.durationMinutes * 60000 <
                 now;
-              const editable = appointment.status === "confirmed";
               return (
                 <li
                   key={appointment.id}
-                  className="space-y-2 rounded-xl border border-neutral-200 bg-white p-4 shadow-sm"
+                  className="space-y-2.5 rounded-2xl border border-gold/20 bg-ink-raise p-4"
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium">
+                    <span className="font-mono text-sm font-medium tabular-nums text-gold-light">
                       {formatTime(appointment.startAt)}
                     </span>
-                    <span className="text-sm text-neutral-600">
+                    <span className="min-w-0 text-sm text-paper/80">
                       {serviceLabel(appointment.serviceId)}
                       {appointment.addonIds.length > 0 &&
                         ` + ${appointment.addonIds.map(serviceLabel).join(" + ")}`}
                     </span>
-                    <span className="text-xs text-neutral-400">
+                    <span className="font-mono text-xs tabular-nums text-paper/40">
                       {appointment.durationMinutes} min
                     </span>
                     <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGES[appointment.status]}`}
+                      className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGES.confirmed}`}
                     >
-                      {appointment.status === "confirmed" ? "Confirmada" : "Cancelada"}
+                      Confirmada
                     </span>
-                    <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">
+                    <span className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-xs text-paper/60">
                       {SOURCE_LABELS[appointment.source] ?? appointment.source}
                     </span>
-                    {isPast && appointment.status === "confirmed" && (
+                    {isPast && (
                       <span
                         className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGES[appointment.attendance]}`}
                       >
@@ -317,75 +347,73 @@ export function Agenda({ idToken, onSignOut }: Props) {
                     )}
                   </div>
 
-                  <p className="text-sm text-neutral-600">
+                  <p className="min-w-0 break-words text-sm text-paper/60">
                     {appointment.customerName} · {appointment.customerPhone}
                   </p>
 
                   <div className="flex flex-wrap gap-2 text-sm">
-                    {editable && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditing(appointment);
-                            setFormMode("edit");
-                          }}
-                          className="rounded-lg border border-neutral-300 px-3 py-1 hover:bg-neutral-100"
-                        >
-                          Modificar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                "¿Cancelar esta cita? Se liberará su horario.",
-                              )
-                            ) {
-                              void runAction(
-                                () => cancelAppointment(idToken, appointment.id),
-                                "Cita cancelada y horario liberado.",
-                              );
-                            }
-                          }}
-                          className="rounded-lg border border-red-200 px-3 py-1 text-red-600 hover:bg-red-50"
-                        >
-                          Cancelar
-                        </button>
-                      </>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditing(appointment);
+                        setFormMode("edit");
+                      }}
+                      className="min-h-[40px] touch-manipulation rounded-full border border-white/20 px-4 py-1.5 text-paper/80 transition-colors hover:bg-white/10 hover:text-paper"
+                    >
+                      Modificar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            "¿Cancelar esta cita? Se liberará su horario.",
+                          )
+                        ) {
+                          void runAction(
+                            () => cancelAppointment(idToken, appointment.id),
+                            "Cita cancelada y horario liberado.",
+                          );
+                        }
+                      }}
+                      className="min-h-[40px] touch-manipulation rounded-full border border-red-400/40 px-4 py-1.5 text-red-300 transition-colors hover:bg-red-500/15"
+                    >
+                      Cancelar
+                    </button>
 
-                    {isPast && appointment.status === "confirmed" && (
-                      <span className="flex items-center gap-2 text-xs text-neutral-500">
+                    {isPast && (
+                      <span className="flex items-center gap-2 text-xs text-paper/50">
                         Asistencia:
                         <button
                           type="button"
+                          aria-pressed={appointment.attendance === "attended"}
                           onClick={() =>
                             void runAction(
                               () => setAttendance(idToken, appointment.id, "attended"),
                               "Asistencia registrada.",
                             )
                           }
-                          className={`rounded-full px-2 py-0.5 ${
+                          className={`min-h-[32px] touch-manipulation rounded-full px-3 py-1 transition-colors ${
                             appointment.attendance === "attended"
-                              ? "bg-sky-600 text-white"
-                              : "border border-neutral-300 hover:bg-neutral-100"
+                              ? "bg-sky-400 font-medium text-ink"
+                              : "border border-white/20 text-paper/70 hover:bg-white/10 hover:text-paper"
                           }`}
                         >
                           Asistió
                         </button>
                         <button
                           type="button"
+                          aria-pressed={appointment.attendance === "no_show"}
                           onClick={() =>
                             void runAction(
                               () => setAttendance(idToken, appointment.id, "no_show"),
                               "Asistencia registrada.",
                             )
                           }
-                          className={`rounded-full px-2 py-0.5 ${
+                          className={`min-h-[32px] touch-manipulation rounded-full px-3 py-1 transition-colors ${
                             appointment.attendance === "no_show"
-                              ? "bg-red-600 text-white"
-                              : "border border-neutral-300 hover:bg-neutral-100"
+                              ? "bg-red-400 font-medium text-ink"
+                              : "border border-white/20 text-paper/70 hover:bg-white/10 hover:text-paper"
                           }`}
                         >
                           No asistió
@@ -402,9 +430,9 @@ export function Agenda({ idToken, onSignOut }: Props) {
 
       {/* --------------------------------------------------------- pendientes */}
       {pastAppointments.length > 0 && (
-        <section className="rounded-xl border border-neutral-200 bg-white p-4 text-sm shadow-sm">
-          <h2 className="font-medium">Asistencia de este día</h2>
-          <p className="mt-1 text-neutral-500">
+        <section className="rounded-2xl border border-gold/20 bg-ink-raise p-4 text-sm">
+          <h2 className="font-medium text-paper">Asistencia de este día</h2>
+          <p className="mt-1 text-paper/60">
             {pastAppointments.length} cita
             {pastAppointments.length > 1 ? "s" : ""} terminada
             {pastAppointments.length > 1 ? "s" : ""}, {pendingAttendance.length} sin
