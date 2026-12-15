@@ -63,6 +63,18 @@ aws bedrock list-foundation-models --region eu-north-1 --by-provider Anthropic \
   --query "modelSummaries[].modelId"
 ```
 
+Notas de cuotas verificadas (2026-12-15):
+
+- Tras enviar el formulario de caso de uso, la cuenta aplica un **límite
+  diario de tokens de ramp-up** (`ThrottlingException: Too many tokens per
+  day`) que afecta a todos los modelos y **no aparece en Service Quotas**; se
+  levanta solo en 24-48 h.
+- Las cuotas TPM/RPM por modelo son ajustables pero sus defaults ya son
+  altos (6 M tokens/min y 10 K req/min): no procede pedir aumentos.
+- El grant IAM de la Lambda debe usar los ARNs de **inference profile sin
+  segmento de cuenta** (ver `infra/lib/destellos-nails-stack.ts`); si no,
+  `AccessDeniedException`.
+
 ## 2. Usuario de la dueña en Cognito (alta manual)
 
 El pool **no permite auto-signup**. Crear el usuario desde la consola o CLI:
@@ -136,9 +148,14 @@ Sin este paso el navegador bloquea las llamadas del frontend a la API
    `PUT /attendance` en cita futura → 400 `not_past`.
 6. ✅ CloudWatch: logs sin nombres/teléfonos (`pii: "none"`), métricas
    `DestellosNails` visibles.
-7. ⏳ Chat con Bedrock: depende del límite diario de tokens de la cuenta
-   (ver §1 Modelo de Bedrock). Ante indisponibilidad el chat responde 503
-   `chat_unavailable` con `confirmed: false` y sugiere llamar al salón.
+7. ⏳ Chat con Bedrock: el IAM ya permite la invocación (fix `52371e5`,
+   `SimulatePrincipalPolicy: allowed`), pero la cuenta tiene el **límite
+   diario de tokens de ramp-up** de Bedrock para cuentas nuevas (`Too many
+   tokens per day`, nivel cuenta — afecta también a otros modelos y no aparece
+   en Service Quotas). Se levanta solo en 24-48 h desde el formulario de caso
+   de uso de Anthropic. Ante eso el chat responde 503 `chat_unavailable` con
+   `confirmed: false` y sugiere llamar al salón. Verificación E2E del chat
+   pendiente de que el límite se levante.
 
 ## 5. Limpieza / costos
 
