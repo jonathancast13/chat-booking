@@ -21,7 +21,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 Verification battery (run ALL before committing; all must pass):
 
 ```bash
-npm test              # vitest: 140 tests, 14 files (src/** and lambda/**)
+npm test              # vitest: 154 tests, 15 files (src/** and lambda/**)
 npm run lint          # eslint .
 npm run typecheck     # tsc --noEmit — type-checks src/ AND lambda/ (root tsconfig)
 npm run build         # next build
@@ -37,7 +37,7 @@ Single test file: `npx vitest run src/demo/store.test.ts` (or `npm test -- <path
 - Ask for explicit confirmation before `cdk deploy` (it creates billable resources) and before `cdk destroy`.
 - Target region **`eu-north-1`** (the account's Bedrock console project is bound there; `eu-west-1` is blocked in the console). Bedrock model: **`eu.anthropic.claude-sonnet-4-6`** (`context.bedrockModelId` in `infra/cdk.json`) — an **inference profile ID**: the bare model ID (`anthropic.claude-sonnet-4-6`) rejects on-demand throughput with `ValidationException`, and the original `claude-sonnet-4-20250514-v1:0` reached end of life (`ResourceNotFoundException`).
 - Anthropic models need the **use-case form** submitted once in Bedrock → *Model access* (console, free, `eu-north-1`); without it every invoke fails with `ResourceNotFoundException: Model use case details have not been submitted`. Takes ~15 min to propagate.
-- After the form, the account gets a **daily token ramp-up limit** (`ThrottlingException: Too many tokens per day`) that hits every model, is **not** in Service Quotas (TPM/RPM defaults are already high: 6M tokens/min, 10K req/min) and clears itself in 24-48h. The chat degrades to 503 `chat_unavailable` meanwhile.
+- After the form, the account gets a **daily token ramp-up limit** (`ThrottlingException: Too many tokens per day`) that hits every model, is **not** in Service Quotas (TPM/RPM defaults are already high: 6M tokens/min, 10K req/min) and clears itself in 24-48h. Meanwhile the chat falls back to the **rule-based basic mode** (`lambda/src/chat/fallback.ts`, same validated booking core, flow state in the `CHAT#/FLOW` item) and the UI shows a discreet "modo básico" note.
 - Bedrock invoke grant must use **inference-profile ARNs without an account segment** (`arn:aws:bedrock:*::inference-profile/eu.anthropic.*`) plus `foundation-model/anthropic.*` — with an account segment or a profile ID under `foundation-model/` the Lambda gets `AccessDeniedException`.
 - Amplify build env vars (public): `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_COGNITO_REGION`, `NEXT_PUBLIC_COGNITO_USER_POOL_ID`, `NEXT_PUBLIC_COGNITO_CLIENT_ID`. Never set `NEXT_PUBLIC_DEMO_MODE` in production.
 - Next.js loads **only `.env.local`** (gitignored). `.env.demo.local` is the committed example; copy it to `.env.local` for the demo.

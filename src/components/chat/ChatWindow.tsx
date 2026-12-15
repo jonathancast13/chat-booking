@@ -19,6 +19,8 @@ export function ChatWindow() {
   const [messages, setMessages] = useState<ChatMessage[]>([GREETING]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  // Modo básico: el asistente por reglas responde sin IA (Bedrock no disponible).
+  const [basicMode, setBasicMode] = useState(false);
   // Se genera en el primer envío (evento), nunca durante el render.
   const conversationIdRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -51,6 +53,7 @@ export function ChatWindow() {
         conversationId: conversationIdRef.current,
         message: text,
       });
+      setBasicMode(data.mode === "basic");
       setMessages((current) => [...current, { role: "assistant", content: data.reply }]);
     } catch (error) {
       const message =
@@ -105,6 +108,15 @@ export function ChatWindow() {
         )}
         <div ref={bottomRef} />
       </div>
+
+      {basicMode && (
+        <p
+          role="note"
+          className="border-t border-gold/10 bg-ink-raise/90 px-4 py-1 text-center font-mono text-[0.62rem] tracking-wide text-paper/40"
+        >
+          Asistente en modo básico de reserva (sin IA, mientras se restablece el servicio).
+        </p>
+      )}
 
       <form
         className="flex gap-2 border-t border-gold/20 p-3"

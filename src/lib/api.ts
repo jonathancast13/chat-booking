@@ -115,7 +115,7 @@ export function fetchAvailability(params: {
 export function sendChatMessage(payload: {
   conversationId: string;
   message: string;
-}): Promise<{ conversationId: string; reply: string }> {
+}): Promise<{ conversationId: string; reply: string; mode?: "ai" | "basic" }> {
   return request("/chat", {
     method: "POST",
     body: JSON.stringify(payload),

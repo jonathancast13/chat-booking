@@ -1,5 +1,6 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import {
+  DeleteCommand,
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
@@ -330,6 +331,64 @@ export async function loadChatHistory(conversationId: string): Promise<ChatMessa
     return Array.isArray(messages) ? (messages as ChatMessage[]) : [];
   } catch (error) {
     logStorageError("load_chat_history", error);
+    throw error;
+  }
+}
+
+// ------------------------------------------------- estado del asistente (fallback)
+
+/** Ítem `CHAT#<id>` + `FLOW`: estado del asistente por reglas (JSON opaco). */
+const FLOW_SK = "FLOW";
+
+/**
+ * Estado del flujo del asistente por reglas. `null` si no hay flujo activo.
+ * LANZA ante un fallo de almacenamiento (el llamador responde 503).
+ */
+export async function loadChatFlow(conversationId: string): Promise<unknown | null> {
+  try {
+    const result = await docClient.send(
+      new GetCommand({
+        TableName: table(),
+        Key: { PK: chatPk(conversationId), SK: FLOW_SK },
+        ProjectionExpression: "flow",
+      }),
+    );
+    return result.Item?.flow ?? null;
+  } catch (error) {
+    logStorageError("load_chat_flow", error);
+    throw error;
+  }
+}
+
+/**
+ * Guarda el estado del flujo del asistente por reglas, o lo borra con `null`.
+ * El estado es solo datos de la reserva (servicio, día, hora…): nunca se
+ * registran nombres ni teléfonos en logs. LANZA ante un fallo.
+ */
+export async function saveChatFlow(conversationId: string, flow: unknown | null): Promise<void> {
+  try {
+    if (flow === null) {
+      await docClient.send(
+        new DeleteCommand({
+          TableName: table(),
+          Key: { PK: chatPk(conversationId), SK: FLOW_SK },
+        }),
+      );
+      return;
+    }
+    await docClient.send(
+      new PutCommand({
+        TableName: table(),
+        Item: {
+          PK: chatPk(conversationId),
+          SK: FLOW_SK,
+          flow,
+          ttl: chatHistoryTtl(),
+        },
+      }),
+    );
+  } catch (error) {
+    logStorageError("save_chat_flow", error);
     throw error;
   }
 }

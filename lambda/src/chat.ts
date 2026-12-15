@@ -1,6 +1,7 @@
 import { chatRequestSchema } from "@/shared/schemas";
 import type { ChatMessage } from "@/shared/types";
 import { runConversation } from "./chat/converse";
+import { logFallback, runFallbackChat } from "./chat/fallback";
 import { validationError } from "./handlers/common";
 import { json, parseBody, type HttpEventV2, type HttpResult } from "./http";
 import { logError, logInfo, metric } from "./logger";
@@ -14,11 +15,26 @@ import { loadChatHistory, saveChatHistory } from "./repository/db";
  *
  * - Nunca se registra el contenido de los mensajes (pueden contener nombre y
  *   teléfono): solo conversationId, herramientas y códigos de resultado.
- * - Si el historial no se puede leer ni escribir ANES de conversar, se
+ * - Si el historial no se puede leer ni escribir ANTES de conversar, se
  *   responde 503 sin ejecutar nada (ninguna herramienta corre, por tanto
  *   ninguna cita puede quedar confirmada).
- * - Si Bedrock falla, se responde 503 indicando que no se ha reservado nada.
+ * - Si Bedrock no está disponible, cae al asistente por reglas (modo básico,
+ *   mismo backend validado). Si tampoco puede, 503 sin reservar nada.
  */
+
+/** Errores de servicio de Bedrock que justifican el modo básico. */
+function isBedrockUnavailable(error: unknown): boolean {
+  const name = (error as { name?: string })?.name ?? "";
+  return [
+    "ThrottlingException",
+    "AccessDeniedException",
+    "ServiceUnavailableException",
+    "ServiceUnavailable",
+    "ModelNotReadyException",
+    "InternalServerException",
+    "ExpiredTokenException",
+  ].includes(name);
+}
 
 function storageUnavailable(): HttpResult {
   return json(503, {
@@ -62,7 +78,21 @@ export async function handler(event: HttpEventV2): Promise<HttpResult> {
     }
 
     // 3) Conversación con Bedrock (herramientas validadas por el backend).
-    const reply = await runConversation(conversationId, messages);
+    let reply: string;
+    let mode: "ai" | "basic" = "ai";
+    try {
+      reply = await runConversation(conversationId, messages);
+    } catch (error) {
+      if (!isBedrockUnavailable(error)) throw error;
+      // Modo básico: mismo backend validado, solo reglas (sin IA).
+      logError("chat_modo_basico_activado", {
+        conversationId,
+        errorName: (error as { name?: string })?.name ?? "unknown",
+      });
+      logFallback(conversationId);
+      reply = await runFallbackChat(conversationId, messages);
+      mode = "basic";
+    }
 
     // 4) Guardar la respuesta del asistente. Si esto falla, la respuesta
     //    sigue siendo válida (las herramientas ya persistieron en DynamoDB):
@@ -79,9 +109,9 @@ export async function handler(event: HttpEventV2): Promise<HttpResult> {
 
     metric("ChatRequests", 1, { operation: "chat", result: "ok" });
     // Sin contenido del mensaje: minimización de datos personales.
-    logInfo("chat_completado", { conversationId, mensajes: messages.length });
+    logInfo("chat_completado", { conversationId, mensajes: messages.length, mode });
 
-    return json(200, { conversationId, reply });
+    return json(200, { conversationId, reply, mode });
   } catch (error) {
     if (error instanceof Error && "statusCode" in error) {
       const httpError = error as Error & { statusCode: number; code: string };
