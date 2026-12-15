@@ -148,14 +148,11 @@ Sin este paso el navegador bloquea las llamadas del frontend a la API
    `PUT /attendance` en cita futura → 400 `not_past`.
 6. ✅ CloudWatch: logs sin nombres/teléfonos (`pii: "none"`), métricas
    `DestellosNails` visibles.
-7. ⏳ Chat con Bedrock: el IAM ya permite la invocación (fix `52371e5`,
-   `SimulatePrincipalPolicy: allowed`), pero la cuenta tiene el **límite
-   diario de tokens de ramp-up** de Bedrock para cuentas nuevas (`Too many
-   tokens per day`, nivel cuenta — afecta también a otros modelos y no aparece
-   en Service Quotas). Se levanta solo en 24-48 h desde el formulario de caso
-   de uso de Anthropic. Ante eso el chat responde 503 `chat_unavailable` con
-   `confirmed: false` y sugiere llamar al salón. Verificación E2E del chat
-   pendiente de que el límite se levante.
+7. ✅ Chat: verificado 2026-12-15 — la IA (Bedrock) responde (`mode: "ai"`)
+   y la reserva creada por chat queda confirmada y visible en la agenda del
+   panel (`source: "chat"`). Cuando Bedrock no responde (p. ej. límite diario
+   de ramp-up de cuentas nuevas), el chat cae al **modo básico** por reglas
+   (`mode: "basic"`, mismo backend validado) y la UI lo indica discretamente.
 
 ## 5. Limpieza / costos
 
