@@ -1,10 +1,18 @@
 # Despliegue — Destellos Nails (MVP)
 
-> **Estado**: este documento es el flujo oficial de despliegue. La
-> configuración del salón en `src/shared/config/salon.ts` es **ficticia** y
-> debe sustituirse antes de un uso público real (la landing ya no muestra un
-> aviso visible; el flag `IS_FICTITIOUS_DEV_CONFIG` sigue en `true` en el
-> código).
+> **Estado: ejecutado el 2026-12-15** en `eu-north-1` (cuenta 490721484295).
+>
+> | Recurso | Valor |
+> | --- | --- |
+> | Web pública | https://destellos-nails.amplify.app (Amplify Gen 3) |
+> | `ApiUrl` | `https://hll2m7qhv9.execute-api.eu-north-1.amazonaws.com` |
+> | `UserPoolId` / `UserPoolClientId` | `eu-north-1_BzvuGY4Pa` / `30qigjju0tfa3h232965bp2tin` |
+> | `TableName` | `DestellosNailsStack-AppointmentsTable8553CB1E-PDYHWX0VUI6M` |
+> | `BedrockModelId` | `eu.anthropic.claude-sonnet-4-6` |
+>
+> La configuración del salón en `src/shared/config/salon.ts` sigue siendo
+> **ficticia** (flag `IS_FICTITIOUS_DEV_CONFIG` en `true`, sin aviso visible en
+> la web) y debe sustituirse antes de un uso público real.
 
 ## 0. Requisitos previos
 
@@ -73,39 +81,64 @@ aws cognito-idp admin-create-user \
   SMS. Activarlo desde el panel de Cognito o `admin-set-user-mfapreference`.
 - No hay OAuth/SMS: el panel usa flujo SRP con JWT validado en API Gateway.
 
-## 3. Frontend en AWS Amplify Hosting
+## 3. Frontend en AWS Amplify (Gen 3, sin Git)
 
-1. Consola Amplify → **Host an app** → conectar el repositorio (o `amplify
-   init` + `amplify add hosting` con el build de Next.js).
-2. Configuración de build:
-   - Framework: **Next.js** (Amplify detecta el proyecto; si no, comando de
-     build manual `npm run build`, salida `/.next`).
-   - Variables de entorno (públicas, no secretos):
-     - `NEXT_PUBLIC_API_BASE_URL=<ApiUrl>`
-     - `NEXT_PUBLIC_COGNITO_REGION=eu-north-1`
-     - `NEXT_PUBLIC_COGNITO_USER_POOL_ID=<UserPoolId>`
-     - `NEXT_PUBLIC_COGNITO_CLIENT_ID=<UserPoolClientId>`
-   - **No** definir `NEXT_PUBLIC_DEMO_MODE` en producción.
-3. Tras el primer despliegue, añadir el **dominio de Amplify** (`dxxxxx.amplifyapp.com`)
-   a los orígenes CORS de la API: actualizar `context.allowedOrigins` en
-   `infra/cdk.json` (incluye `http://localhost:3000` para desarrollo) y
-   redesplegar el stack. Sin este paso el frontend no puede llamar a la API.
-4. Nota de compatibilidad: comprobar que Amplify Hosting soporta Next.js 16
-   (App Router + `cacheComponents`). Si el build falla, plan B: Amplify Gen 3
-   o export estático.
+Usado en el despliegue real (el deploy manual de Amplify Hosting clásico solo
+sirve artefactos estáticos; Next.js SSR necesita build en Amplify):
 
-## 4. Verificación posterior al despliegue
+```bash
+aws amplifygen3 create --name destellos-nails --yes
+aws amplifygen3 var set NEXT_PUBLIC_API_BASE_URL <ApiUrl> --app destellos-nails --env production --env preview
+aws amplifygen3 var set NEXT_PUBLIC_COGNITO_REGION eu-north-1 --app destellos-nails --env production --env preview
+aws amplifygen3 var set NEXT_PUBLIC_COGNITO_USER_POOL_ID <UserPoolId> --app destellos-nails --env production --env preview
+aws amplifygen3 var set NEXT_PUBLIC_COGNITO_CLIENT_ID <UserPoolClientId> --app destellos-nails --env production --env preview
+aws amplifygen3 deploy --app destellos-nails --env production --yes
+```
 
-1. Landing `/` carga y no muestra ningún aviso de configuración ficticia.
-2. `/chat`: conversación en español, consulta de servicios y disponibilidad,
-   reserva que devuelve "confirmada" **solo tras guardarse**; provocar un
-   conflicto (dos reservas al mismo hueco) y verificar "no disponible".
-3. `/panel`: login con el usuario creado, ver la misma agenda que creó el
-   chat, crear/modificar/cancelar una cita, marcar asistencia en una cita
-   pasada (no debe permitirse en futuras).
-4. CloudWatch: logs sin nombres/teléfonos (`pii: "none"`), métricas
-   `DestellosNails` visibles; consultar tasas según `docs/metrics.md`.
-5. `GET /metrics` del panel devuelve agregados coherentes con la agenda.
+- La build la define `amplify.jsonc` (adapter `@aws-amplifygen3/adapter-nextjs`,
+  salida `.amplify`); `.amplifyignore` limita lo subido a los fuentes.
+- **No** definir `NEXT_PUBLIC_DEMO_MODE` en producción.
+- Variables **públicas**, no secretos.
+
+### Alternativa: Amplify Hosting clásico con Git
+
+1. Consola Amplify → **Host an app** → conectar el repositorio.
+2. Framework **Next.js**, mismas 4 variables públicas en el entorno de build.
+3. Nota de compatibilidad: comprobar soporte de Next.js 16
+   (App Router + `cacheComponents`); si falla, export estático.
+
+### 3b. CORS (ida y vuelta)
+
+Con el dominio de Amplify en mano (`https://destellos-nails.amplify.app`),
+añadirlo a `context.allowedOrigins` en `infra/cdk.json` (junto con
+`http://localhost:3000` para desarrollo) y redesplegar:
+
+```bash
+npm run synth && cd infra && npx cdk deploy
+```
+
+Sin este paso el navegador bloquea las llamadas del frontend a la API
+(`OPTIONS` debe devolver `access-control-allow-origin` con el dominio).
+
+## 4. Verificación posterior al despliegue (hecha el 2026-12-15)
+
+1. ✅ Landing `/` carga sin aviso de configuración ficticia; `/chat` y
+   `/panel` responden 200.
+2. ✅ CORS: `OPTIONS` desde `https://destellos-nails.amplify.app` devuelve
+   `access-control-allow-origin` correcto.
+3. ✅ Panel API con JWT de Cognito: `GET /appointments` y `GET /metrics` 200;
+   sin token → 401.
+4. ✅ Reserva: `POST /appointments` → 201 `confirmed` **solo tras guardarse**;
+   doble reserva en el mismo hueco → 409 `slot_unavailable` con
+   `confirmed: false`; reintento con la misma `idempotencyKey` → 200 con la
+   misma cita (replay).
+5. ✅ Panel CRUD: `PATCH` (mover) 200, `DELETE` (cancelar) 200,
+   `PUT /attendance` en cita futura → 400 `not_past`.
+6. ✅ CloudWatch: logs sin nombres/teléfonos (`pii: "none"`), métricas
+   `DestellosNails` visibles.
+7. ⏳ Chat con Bedrock: depende del límite diario de tokens de la cuenta
+   (ver §1 Modelo de Bedrock). Ante indisponibilidad el chat responde 503
+   `chat_unavailable` con `confirmed: false` y sugiere llamar al salón.
 
 ## 5. Limpieza / costos
 

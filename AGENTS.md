@@ -33,7 +33,7 @@ Single test file: `npx vitest run src/demo/store.test.ts` (or `npm test -- <path
 
 ## Deployment route (when asked to ship)
 
-- Full flow lives in `docs/deploy.md`: CDK (`cd infra && npx cdk bootstrap` → `npx cdk deploy`) → manual Cognito user (`admin-create-user`) → Amplify Hosting (frontend) → add the Amplify domain to `allowedOrigins` in `infra/cdk.json` and redeploy → E2E checks.
+- Full flow lives in `docs/deploy.md`: CDK (`cd infra && npx cdk bootstrap` → `npx cdk deploy`) → manual Cognito user (`admin-create-user`) → frontend on **Amplify Gen 3** (`aws amplifygen3 deploy`, `amplify.jsonc` + `@aws-amplifygen3/adapter-nextjs`; classic Amplify Hosting manual deploys only serve static artifacts) → add the Amplify domain to `allowedOrigins` in `infra/cdk.json` and redeploy → E2E checks.
 - Ask for explicit confirmation before `cdk deploy` (it creates billable resources) and before `cdk destroy`.
 - Target region **`eu-north-1`** (the account's Bedrock console project is bound there; `eu-west-1` is blocked in the console). Bedrock model: **`eu.anthropic.claude-sonnet-4-6`** (`context.bedrockModelId` in `infra/cdk.json`) — an **inference profile ID**: the bare model ID (`anthropic.claude-sonnet-4-6`) rejects on-demand throughput with `ValidationException`, and the original `claude-sonnet-4-20250514-v1:0` reached end of life (`ResourceNotFoundException`).
 - Anthropic models need the **use-case form** submitted once in Bedrock → *Model access* (console, free, `eu-north-1`); without it every invoke fails with `ResourceNotFoundException: Model use case details have not been submitted`. Takes ~15 min to propagate.

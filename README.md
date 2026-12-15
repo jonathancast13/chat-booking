@@ -89,5 +89,9 @@ Un solo fichero: `npx vitest run src/demo/store.test.ts`.
 - [x] Piloto Fase 0–5: modo demo, calendario mensual del panel, catálogo de
       fotos reales, identidad visual «Lustre Silencioso»
 
-**Despliegue:** pendiente — sigue `docs/deploy.md` (CDK → usuario Cognito →
-Amplify → CORS → verificación E2E). Al terminar, publica aquí la URL pública.
+**Despliegue:** ejecutado el 2026-12-15 en `eu-north-1` — ver `docs/deploy.md`.
+
+- **Web pública:** https://destellos-nails.amplify.app (Amplify Gen 3, `aws amplifygen3 deploy`)
+- **API:** `https://hll2m7qhv9.execute-api.eu-north-1.amazonaws.com` (API Gateway HTTP)
+- **Modelo Bedrock:** `eu.anthropic.claude-sonnet-4-6` (inference profile EU)
+- **Panel:** https://destellos-nails.amplify.app/panel (usuario Cognito de la dueña)
