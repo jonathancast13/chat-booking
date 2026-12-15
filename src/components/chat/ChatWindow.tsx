@@ -24,7 +24,10 @@ export function ChatWindow() {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    bottomRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" });
   }, [messages, busy]);
 
   async function send() {
@@ -64,27 +67,38 @@ export function ChatWindow() {
   }
 
   return (
-    <div className="flex h-[70vh] flex-col rounded-xl border border-neutral-200 bg-white shadow-sm">
-      <div className="flex-1 space-y-3 overflow-y-auto p-4">
-        {messages.map((message, index) => (
-          <div
-            key={index}
-            className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
-          >
-            <p
-              className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2 text-sm ${
-                message.role === "user"
-                  ? "bg-neutral-900 text-white"
-                  : "bg-neutral-100 text-neutral-800"
-              }`}
+    <div className="flex h-[70vh] min-h-[420px] flex-col overflow-hidden rounded-2xl border border-gold/25 bg-ink-raise">
+      <div
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions"
+        aria-label="Conversación con el asistente"
+        className="flex-1 space-y-3 overflow-y-auto overscroll-contain p-4"
+      >
+        {messages.map((message, index) => {
+          const isError = message.content.startsWith("⚠️");
+          return (
+            <div
+              key={index}
+              className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
             >
-              {message.content}
-            </p>
-          </div>
-        ))}
+              <p
+                className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+                  message.role === "user"
+                    ? "rounded-br-sm bg-gold text-ink"
+                    : isError
+                      ? "rounded-bl-sm border border-red-400/40 bg-red-500/10 text-red-100"
+                      : "rounded-bl-sm border border-white/10 bg-white/10 text-paper/90"
+                }`}
+              >
+                {message.content}
+              </p>
+            </div>
+          );
+        })}
         {busy && (
           <div className="flex justify-start">
-            <p className="rounded-2xl bg-neutral-100 px-4 py-2 text-sm text-neutral-500">
+            <p className="rounded-2xl rounded-bl-sm border border-white/10 bg-white/10 px-4 py-2.5 text-sm text-paper/60">
               Escribiendo…
             </p>
           </div>
@@ -93,7 +107,7 @@ export function ChatWindow() {
       </div>
 
       <form
-        className="flex gap-2 border-t border-neutral-200 p-3"
+        className="flex gap-2 border-t border-gold/20 p-3"
         onSubmit={(event) => {
           event.preventDefault();
           void send();
@@ -104,14 +118,17 @@ export function ChatWindow() {
           onChange={(event) => setInput(event.target.value)}
           placeholder="Escribe tu mensaje…"
           aria-label="Mensaje"
-          className="flex-1 rounded-full border border-neutral-300 px-4 py-2 text-sm focus:border-neutral-500 focus:outline-none"
+          name="mensaje"
+          type="text"
+          autoComplete="off"
+          className="min-h-[44px] min-w-0 flex-1 touch-manipulation rounded-full border border-gold/30 bg-ink px-4 py-2.5 text-sm text-paper placeholder:text-paper/40"
         />
         <button
           type="submit"
           disabled={busy || input.trim().length === 0}
-          className="rounded-full bg-neutral-900 px-5 py-2 text-sm text-white disabled:opacity-40"
+          className="min-h-[44px] touch-manipulation rounded-full bg-gold px-6 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-gold-light disabled:cursor-not-allowed disabled:opacity-40"
         >
-          Enviar
+          {busy ? "Enviando…" : "Enviar"}
         </button>
       </form>
     </div>

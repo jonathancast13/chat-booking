@@ -41,30 +41,46 @@ export default function PanelPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 py-6">
-      <header className="mb-4 flex items-center justify-between">
-        <Link href="/" className="text-sm text-neutral-500 hover:text-neutral-900">
+    <main
+      id="contenido"
+      className="mx-auto flex min-h-screen w-full max-w-3xl flex-col px-4 py-6"
+    >
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-gold/20 pb-4">
+        <Link
+          href="/"
+          className="touch-manipulation text-sm text-paper/60 transition-colors hover:text-paper"
+        >
           ← Volver al inicio
         </Link>
-        <span className="text-sm text-neutral-400">Panel privado</span>
+        <span className="font-serif text-sm italic text-gold-light">
+          Panel privado
+        </span>
       </header>
 
       {state.phase === "checking" && (
-        <p className="mt-10 text-center text-sm text-neutral-400">
-          Comprobando sesión…
-        </p>
+        <>
+          <h1 className="sr-only">Panel privado</h1>
+          <p
+            role="status"
+            className="mt-16 text-center font-mono text-sm text-paper/50"
+          >
+            Comprobando sesión…
+          </p>
+        </>
       )}
 
       {state.phase === "unconfigured" && (
-        <section className="mt-10 rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
-          <h1 className="font-semibold">Configuración pendiente</h1>
-          <p className="mt-2">
+        <section className="mt-10 rounded-2xl border border-amber-400/40 bg-amber-500/10 p-6 text-sm text-amber-100">
+          <h1 className="font-display text-3xl text-paper">
+            Configuración pendiente
+          </h1>
+          <p className="mt-3 leading-relaxed">
             Faltan las variables públicas de Cognito en el entorno. Copia
-            <code className="mx-1 rounded bg-amber-100 px-1">.env.example</code> a
-            <code className="mx-1 rounded bg-amber-100 px-1">.env.local</code> y
-            rellena <code className="mx-1 rounded bg-amber-100 px-1">NEXT_PUBLIC_COGNITO_USER_POOL_ID</code>{" "}
-            y <code className="mx-1 rounded bg-amber-100 px-1">NEXT_PUBLIC_COGNITO_CLIENT_ID</code> (ver{" "}
-            <code className="mx-1 rounded bg-amber-100 px-1">docs/deploy.md</code>).
+            <code className="mx-1 rounded bg-white/10 px-1 font-mono text-[0.85em]">.env.example</code> a
+            <code className="mx-1 rounded bg-white/10 px-1 font-mono text-[0.85em]">.env.local</code> y
+            rellena <code className="mx-1 rounded bg-white/10 px-1 font-mono text-[0.85em]">NEXT_PUBLIC_COGNITO_USER_POOL_ID</code>{" "}
+            y <code className="mx-1 rounded bg-white/10 px-1 font-mono text-[0.85em]">NEXT_PUBLIC_COGNITO_CLIENT_ID</code> (ver{" "}
+            <code className="mx-1 rounded bg-white/10 px-1 font-mono text-[0.85em]">docs/deploy.md</code>).
           </p>
         </section>
       )}

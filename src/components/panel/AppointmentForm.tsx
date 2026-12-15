@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Appointment, AvailabilitySlot } from "@/shared/types";
 import type { ServicesResponse } from "@/lib/api";
 import { createAppointment, fetchAvailability, updateAppointment } from "@/lib/api";
@@ -65,6 +65,27 @@ export function AppointmentForm({
   }>({ key: "", slots: [] });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  // Solo los errores de envío mueven el foco: los de fondo (disponibilidad)
+  // no deben robarlo mientras la usuaria edita un campo.
+  const focusErrorRef = useRef(false);
+
+  useEffect(() => {
+    if (error && focusErrorRef.current) {
+      focusErrorRef.current = false;
+      errorRef.current?.focus();
+    }
+  }, [error]);
+
+  // Aviso si se abandona la página con el formulario abierto (sin guardar).
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
 
   const slotsKey = `${date}|${serviceId}|${addonIds.join(",")}`;
 
@@ -77,7 +98,11 @@ export function AppointmentForm({
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "No se pudo consultar la agenda.");
+          setError(
+            err instanceof Error
+              ? err.message
+              : "No se pudo consultar la agenda. Inténtalo de nuevo.",
+          );
         }
       });
     return () => {
@@ -101,6 +126,7 @@ export function AppointmentForm({
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    focusErrorRef.current = true;
     if (!startAt) {
       setError("Elige un horario disponible.");
       return;
@@ -127,7 +153,11 @@ export function AppointmentForm({
       }
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar la cita.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo guardar la cita. Inténtalo de nuevo.",
+      );
     } finally {
       setBusy(false);
     }
@@ -140,19 +170,24 @@ export function AppointmentForm({
       ? [{ startAt, durationMinutes: 0 }, ...slots]
       : slots;
 
+  const fieldClass =
+    "mt-2 min-h-[44px] w-full rounded-xl border border-gold/30 bg-ink px-3.5 py-2.5 text-sm text-paper placeholder:text-paper/40";
+  const labelClass =
+    "block text-[0.8rem] text-paper/60";
+
   return (
     <form
       onSubmit={submit}
-      className="space-y-4 rounded-xl border border-neutral-200 bg-white p-4 shadow-sm"
+      className="space-y-4 rounded-2xl border border-gold/25 bg-ink-raise p-4 sm:p-5"
     >
-      <div className="flex items-center justify-between">
-        <h2 className="font-semibold">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-display text-2xl text-paper">
           {initial ? "Modificar cita" : "Nueva cita"}
         </h2>
         <button
           type="button"
           onClick={onCancel}
-          className="text-sm text-neutral-500 hover:text-neutral-900"
+          className="min-h-[40px] touch-manipulation rounded-full px-3 py-1.5 text-sm text-paper/60 transition-colors hover:text-paper"
         >
           Cancelar
         </button>
@@ -160,30 +195,37 @@ export function AppointmentForm({
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-sm">
-          <span className="text-neutral-600">Nombre</span>
+          <span className={labelClass}>Nombre</span>
           <input
             required
+            name="nombre"
+            autoComplete="name"
             value={customerName}
             onChange={(event) => setCustomerName(event.target.value)}
-            className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-neutral-500 focus:outline-none"
+            className={fieldClass}
           />
         </label>
         <label className="block text-sm">
-          <span className="text-neutral-600">Teléfono</span>
+          <span className={labelClass}>Teléfono</span>
           <input
             required
+            name="telefono"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
             value={customerPhone}
             onChange={(event) => setCustomerPhone(event.target.value)}
-            placeholder="600 123 456"
-            className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-neutral-500 focus:outline-none"
+            placeholder="600 123 456…"
+            className={fieldClass}
           />
         </label>
         <label className="block text-sm">
-          <span className="text-neutral-600">Servicio</span>
+          <span className={labelClass}>Servicio</span>
           <select
             value={serviceId}
+            name="servicio"
             onChange={(event) => setServiceId(event.target.value)}
-            className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-neutral-500 focus:outline-none"
+            className={fieldClass}
           >
             {baseServices.map((service) => (
               <option key={service.id} value={service.id}>
@@ -193,44 +235,54 @@ export function AppointmentForm({
           </select>
         </label>
         <label className="block text-sm">
-          <span className="text-neutral-600">Fecha</span>
+          <span className={labelClass}>Fecha</span>
           <input
             type="date"
             required
+            name="fecha"
             value={date}
             onChange={(event) => {
               setDate(event.target.value);
               setStartAt("");
             }}
-            className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-neutral-500 focus:outline-none"
+            className={fieldClass}
           />
         </label>
       </div>
 
       {addonServices.length > 0 && (
-        <div className="flex flex-wrap gap-3 text-sm">
+        <fieldset className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          <legend className="mb-1 text-[0.8rem] text-paper/60">
+            Complementos
+          </legend>
           {addonServices.map((addon) => (
-            <label key={addon.id} className="flex items-center gap-2 text-neutral-600">
+            <label
+              key={addon.id}
+              className="flex min-h-[36px] cursor-pointer items-center gap-2 text-paper/70"
+            >
               <input
                 type="checkbox"
+                name="complemento"
                 checked={addonIds.includes(addon.id)}
                 onChange={() => toggleAddon(addon.id)}
+                className="size-4 accent-gold"
               />
               {addon.name} (+{addon.durationMinutes} min)
             </label>
           ))}
-        </div>
+        </fieldset>
       )}
 
       <label className="block text-sm">
-        <span className="text-neutral-600">
+        <span className={labelClass}>
           Horario {slotsLoading ? "(consultando…)" : ""}
         </span>
         <select
           required
           value={startAt}
+          name="horario"
           onChange={(event) => setStartAt(event.target.value)}
-          className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-neutral-500 focus:outline-none"
+          className={fieldClass}
         >
           <option value="">
             {slots.length === 0 ? "Sin huecos libres" : "Elige un hueco"}
@@ -244,13 +296,20 @@ export function AppointmentForm({
       </label>
 
       {error && (
-        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
+        <p
+          ref={errorRef}
+          tabIndex={-1}
+          role="alert"
+          className="rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2 text-sm text-red-100"
+        >
+          {error}
+        </p>
       )}
 
       <button
         type="submit"
         disabled={busy}
-        className="rounded-lg bg-neutral-900 px-4 py-2 text-sm text-white disabled:opacity-50"
+        className="min-h-[48px] w-full touch-manipulation rounded-full bg-gold px-4 text-sm font-medium text-ink transition-colors hover:bg-gold-light disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
       >
         {busy ? "Guardando…" : initial ? "Guardar cambios" : "Crear cita"}
       </button>
