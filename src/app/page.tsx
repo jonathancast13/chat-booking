@@ -6,7 +6,6 @@ import { CATALOG_FALLBACK, getCatalogImage } from "@/shared/config/catalog";
 import {
   APPOINTMENT_MARGIN_MINUTES,
   CANCEL_MIN_LEAD_HOURS,
-  IS_FICTITIOUS_DEV_CONFIG,
   OPENING_HOURS,
   SALON_ADDRESS,
   SALON_NAME,
@@ -72,15 +71,9 @@ export default function HomePage() {
 
   return (
     <main id="contenido" className="flex-1">
-      {IS_FICTITIOUS_DEV_CONFIG && (
-        <div
-          role="status"
-          className="border-b border-gold/25 bg-gold/10 px-4 py-2 text-center font-mono text-[0.7rem] tracking-wide text-gold-light"
-        >
-          Configuración ficticia de desarrollo local — datos de ejemplo, no son
-          reales.
-        </div>
-      )}
+      {/* El flag IS_FICTITIOUS_DEV_CONFIG sigue en `true` en
+          src/shared/config/salon.ts (la config es ficticia); solo se decidió
+          no anunciarlo en pantalla en la landing pública. */}
 
       <header className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 pt-7 pb-5">
         <Link
@@ -254,8 +247,7 @@ export default function HomePage() {
         <div className="mx-auto flex max-w-5xl flex-col items-center gap-4 px-5 py-9 text-center">
           <Sparkle size={16} className="text-gold" />
           <p className="font-mono text-[0.7rem] tracking-[0.2em] text-paper/50 uppercase">
-            <span translate="no">{SALON_NAME}</span> — MVP de prueba. Datos de
-            configuración ficticios.
+            <span translate="no">{SALON_NAME}</span>
           </p>
           <nav aria-label="Pie de página" className="text-xs text-paper/60">
             <Link href="/panel" className="transition-colors hover:text-gold-light">
