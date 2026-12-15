@@ -289,7 +289,7 @@ async function handleStep(
   const lower = fold(text);
 
   // Abortar cualquier flujo.
-  if (/^(no|nada|cancela|cancelar esto|olvidalo|mejor no|para)\b/.test(lower)) {
+  if (ABORT_RE.test(lower)) {
     await backend.saveFlow(conversationId, null);
     return "Vale, lo dejo aquí. Escribe “reservar”, “disponibilidad” o “ayuda” cuando quieras.";
   }
@@ -565,9 +565,11 @@ async function availabilityReply(
 // ------------------------------------------------------------- intenciones
 
 function detectIntent(lower: string): string | null {
-  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|oye|que tal)\b/.test(lower)) {
-    return "greeting";
-  }
+  // El saludo solo gana si el mensaje no contiene otra intención
+  // («hola, quiero reservar…» es una reserva, no un saludo).
+  const greeting = /^(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|oye|que tal)\b/.test(
+    lower,
+  );
   if (lower.includes("cancel")) return "cancel";
   if (/\b(cambiar|cambio|modificar|modifica|mover|reprogramar)\b/.test(lower)) return "change";
   // "reserv*": sin \b final para casar también "reservar"/"reserva".
@@ -576,13 +578,95 @@ function detectIntent(lower: string): string | null {
   if (/\b(horario|abren|cierran|a que hora|horas de apertura)\b/.test(lower)) return "hours";
   if (/\b(disponibilidad|huecos?|libres?|libre|agenda)\b/.test(lower)) return "availability";
   if (/\b(ayuda|help|que sabes hacer)\b/.test(lower)) return "help";
-  return null;
+  return greeting ? "greeting" : null;
+}
+
+/** Patrón de abandono de un flujo («no», «mejor no», «olvidalo», …). */
+const ABORT_RE = /^(no|nada|cancela|cancelar esto|olvidalo|mejor no|para)\b/;
+
+// ------------------------------------------- prefiltro de datos (recuperación)
+
+/** Datos de una reserva ya dados por el usuario (para reconstruir el flujo). */
+interface ReserveData {
+  serviceId?: string;
+  dateKey?: string;
+  time?: string;
+  name?: string;
+  phone?: string;
+}
+
+/**
+ * Extrae de los mensajes del usuario los datos ya dados (servicio, día, hora,
+ * nombre, teléfono) para reconstruir un flujo tras un cambio de modo (p. ej.
+ * Bedrock atendió unas preguntas y el modo básico otras). Un mismo mensaje
+ * puede aportar varios datos.
+ *
+ * El nombre solo se toma de mensajes que no aportaron ningún otro dato (o con
+ * la forma «me llamo X»); y para no confundir fechas con horas se eliminan los
+ * fragmentos tipo fecha antes de buscar la hora («15/12» no es «15:00»).
+ */
+function prefill(messages: ChatMessage[]): ReserveData {
+  const data: ReserveData = {};
+  for (const message of messages) {
+    if (message.role !== "user") continue;
+    const text = message.content;
+
+    const dateKey = parseDateKey(text);
+    if (dateKey) data.dateKey ??= dateKey;
+
+    // Sin fragmentos de fecha: «mañana», «2026-12-28» o «15/12» no son horas.
+    const withoutDates = text
+      .replace(/\d{4}-\d{2}-\d{2}/g, " ")
+      .replace(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/g, " ")
+      .replace(/\bpasado ma[ñn]?ana\b/gi, " ")
+      .replace(/\bma[ñn]?ana\b/gi, " ");
+    const time = parseTime(withoutDates);
+    if (time) data.time ??= time;
+
+    const service = findService(text);
+    if (service) data.serviceId ??= service.id;
+
+    let phoneFromMessage = false;
+    if (data.phone === undefined) {
+      // Candidatos: números con separadores; se descartan fechas (2026-12-28).
+      for (const match of text.match(/\+?\d[\d\s.-]{5,}/g) ?? []) {
+        const candidate = match.trim();
+        if (parseDateKey(candidate)) continue;
+        const phone = phoneSchema.safeParse(candidate);
+        if (phone.success) {
+          data.phone = phone.data;
+          phoneFromMessage = true;
+          break;
+        }
+      }
+    }
+
+    if (data.name === undefined) {
+      const explicit = /(?:me llamo|soy|mi nombre es)\s+([a-záéíóúñü ]{2,40})/i.exec(text);
+      if (explicit) {
+        data.name = explicit[1].trim();
+      } else if (!dateKey && !time && !service && !phoneFromMessage) {
+        const lower = fold(text);
+        const looksLikeName =
+          text.trim().length <= 30 &&
+          !/\d/.test(text) &&
+          !detectIntent(lower) &&
+          !ABORT_RE.test(lower);
+        if (looksLikeName) data.name = text.trim();
+      }
+    }
+  }
+  return data;
 }
 
 /**
  * Procesa el último mensaje del usuario con el asistente por reglas y
  * devuelve la respuesta. El estado del flujo vive en DynamoDB (ítem
  * CHAT#/FLOW), no en memoria: sobrevive a reinicios de Lambda.
+ *
+ * Si no hay flujo activo se reconstruye desde el historial: los disparadores
+ * de intención antiguos cuentan (p. ej. «reservar» lo atendió Bedrock y la
+ * respuesta llega aquí) y los datos ya dados se reutilizan.
  */
 export async function runFallbackChat(
   conversationId: string,
@@ -599,7 +683,25 @@ export async function runFallbackChat(
   const existing = (await backend.loadFlow(conversationId)) as FallbackFlow | null;
   if (existing) return handleStep(existing, conversationId, text, userCount, backend);
 
-  switch (detectIntent(lower)) {
+  // Último mensaje del usuario con intención de flujo (incluye el actual).
+  const userIndexes = messages
+    .map((m, i) => (m.role === "user" ? i : -1))
+    .filter((i) => i >= 0);
+  let triggerIndex = -1;
+  for (let k = userIndexes.length - 1; k >= 0; k--) {
+    const intent = detectIntent(fold(messages[userIndexes[k]].content));
+    if (intent === "reserve" || intent === "availability" || intent === "cancel" || intent === "change") {
+      triggerIndex = userIndexes[k];
+      break;
+    }
+  }
+  const intent =
+    triggerIndex >= 0
+      ? detectIntent(fold(messages[triggerIndex].content))
+      : detectIntent(lower);
+  const window = messages.slice(Math.max(triggerIndex, 0));
+
+  switch (intent) {
     case "greeting":
       return GREETING;
     case "help":
@@ -608,37 +710,169 @@ export async function runFallbackChat(
       return `Catálogo Destellos Nails:\n${serviceList()}\n\nLa manicura básica y la semipermanente son los más pedidos 😉`;
     case "hours":
       return "Horario:\n• Lunes a viernes: 10:00–19:00\n• Sábado: 10:00–14:00\n• Domingo: cerrado\n\nEntre citas dejamos 10 min de margen. Los cambios y cancelaciones se piden con al menos 12 horas de antelación.";
-    case "reserve": {
-      await backend.saveFlow(conversationId, {
-        mode: "reserve",
-        step: "service",
-      } satisfies FallbackFlow);
-      return `¡Vamos a reservar! 🌸\n\n${SERVICE_QUESTION}`;
-    }
-    case "availability": {
-      await backend.saveFlow(conversationId, {
-        mode: "availability",
-        step: "service",
-      } satisfies FallbackFlow);
-      return `Te enseño los huecos libres.\n\n${SERVICE_QUESTION}`;
-    }
-    case "cancel": {
-      await backend.saveFlow(conversationId, {
-        mode: "cancel",
-        step: "phone",
-      } satisfies FallbackFlow);
-      return "Claro, para cancelar dime el teléfono con el que reservaste.";
-    }
-    case "change": {
-      await backend.saveFlow(conversationId, {
-        mode: "change",
-        step: "phone",
-      } satisfies FallbackFlow);
-      return "Para cambiar la cita dime primero el teléfono con el que reservaste.";
-    }
+    case "reserve":
+      return startReserve(window, conversationId, userCount, backend);
+    case "availability":
+      return startAvailability(window, conversationId, backend);
+    case "cancel":
+      return startCancel(window, conversationId, backend);
+    case "change":
+      return startChange(window, conversationId, backend);
     default:
       return `No estoy seguro de entender eso.\n\n${HELP}`;
   }
+}
+
+/** Arranca (o completa) la reserva con los datos ya dados en `window`. */
+async function startReserve(
+  window: ChatMessage[],
+  conversationId: string,
+  userCount: number,
+  backend: FallbackBackend,
+): Promise<string> {
+  const data = prefill(window);
+  const { phone, ...flowData } = data;
+  if (!data.serviceId) {
+    await backend.saveFlow(conversationId, {
+      mode: "reserve",
+      step: "service",
+      ...flowData,
+    } satisfies FallbackFlow);
+    return `¡Vamos a reservar! 🌸\n\n${SERVICE_QUESTION}`;
+  }
+  const service = SERVICES.find((s) => s.id === data.serviceId)!;
+  if (!data.dateKey) {
+    await backend.saveFlow(conversationId, {
+      mode: "reserve",
+      step: "date",
+      ...flowData,
+    } satisfies FallbackFlow);
+    return `Perfecto: ${service.name} (${service.durationMinutes} min). ¿Para qué día? (p. ej. "mañana", "15/12" o "${todayKey()}"; domingo cerrado)`;
+  }
+  if (!data.time) {
+    await backend.saveFlow(conversationId, {
+      mode: "reserve",
+      step: "time",
+      ...flowData,
+    } satisfies FallbackFlow);
+    return `¿A qué hora el ${formatDateLabel(data.dateKey)}? Escribe la hora (p. ej. "10:30").`;
+  }
+  if (!data.name) {
+    await backend.saveFlow(conversationId, {
+      mode: "reserve",
+      step: "name",
+      ...flowData,
+    } satisfies FallbackFlow);
+    return "Perfecto. ¿Tu nombre?";
+  }
+  if (!phone) {
+    await backend.saveFlow(conversationId, {
+      mode: "reserve",
+      step: "phone",
+      ...flowData,
+    } satisfies FallbackFlow);
+    return "Y un teléfono de contacto (solo lo usamos para esta cita).";
+  }
+  // Todos los datos: se crea directamente (mismo camino validado que el paso).
+  await backend.saveFlow(conversationId, null);
+  return finishReserve(
+    {
+      serviceId: data.serviceId,
+      dateKey: data.dateKey,
+      time: data.time,
+      name: data.name,
+      phone,
+    },
+    conversationId,
+    userCount,
+    backend,
+  );
+}
+
+/** Crea la reserva validada; solo se confirma si quedó guardada. */
+async function finishReserve(
+  data: { serviceId: string; dateKey: string; time: string; name: string; phone: string },
+  conversationId: string,
+  userCount: number,
+  backend: FallbackBackend,
+): Promise<string> {
+  const startAt = startAtOf(data.dateKey, data.time);
+  const result = await backend.createReservation({
+    customerName: data.name,
+    customerPhone: data.phone,
+    serviceId: data.serviceId,
+    addonIds: [],
+    startAt,
+    source: "chat",
+    // Determinista por turno: un reintento devuelve la misma cita (replay)
+    // y un reintento posterior a una cancelación crea una cita nueva.
+    idempotencyKey: `${conversationId}:fallback:${userCount}:${startAt}`,
+  });
+  if (!result.ok) {
+    return `No se ha podido guardar la cita: ${result.failure.message} (no está confirmada).`;
+  }
+  return `${bookingSummary(result.value.appointment)}\n\n¡Nos vemos en Destellos Nails! 🌸`;
+}
+
+/** Arranca (o completa) la consulta de disponibilidad. */
+async function startAvailability(
+  window: ChatMessage[],
+  conversationId: string,
+  backend: FallbackBackend,
+): Promise<string> {
+  const data = prefill(window);
+  if (!data.serviceId) {
+    await backend.saveFlow(conversationId, {
+      mode: "availability",
+      step: "service",
+    } satisfies FallbackFlow);
+    return `Te enseño los huecos libres.\n\n${SERVICE_QUESTION}`;
+  }
+  if (!data.dateKey) {
+    await backend.saveFlow(conversationId, {
+      mode: "availability",
+      step: "date",
+      serviceId: data.serviceId,
+    } satisfies FallbackFlow);
+    return "¿Para qué día? (p. ej. “mañana” o “15/12”)";
+  }
+  return availabilityReply(backend, data.dateKey, data.serviceId);
+}
+
+/** Arranca (o continúa) la cancelación con el teléfono ya dado. */
+async function startCancel(
+  window: ChatMessage[],
+  conversationId: string,
+  backend: FallbackBackend,
+): Promise<string> {
+  const data = prefill(window);
+  const flow: Extract<FallbackFlow, { mode: "cancel" }> = {
+    mode: "cancel",
+    step: "phone",
+  };
+  if (!data.phone) {
+    await backend.saveFlow(conversationId, flow);
+    return "Claro, para cancelar dime el teléfono con el que reservaste.";
+  }
+  return cancelStep({ ...flow, phone: data.phone }, conversationId, data.phone, backend);
+}
+
+/** Arranca (o continúa) el cambio con el teléfono ya dado. */
+async function startChange(
+  window: ChatMessage[],
+  conversationId: string,
+  backend: FallbackBackend,
+): Promise<string> {
+  const data = prefill(window);
+  const flow: Extract<FallbackFlow, { mode: "change" }> = {
+    mode: "change",
+    step: "phone",
+  };
+  if (!data.phone) {
+    await backend.saveFlow(conversationId, flow);
+    return "Para cambiar la cita dime primero el teléfono con el que reservaste.";
+  }
+  return changeStep({ ...flow, phone: data.phone }, conversationId, data.phone, backend);
 }
 
 /** Métrica del modo básico (sin datos personales). */

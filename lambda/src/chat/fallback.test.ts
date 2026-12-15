@@ -379,3 +379,41 @@ describe("runFallbackChat — cambiar", () => {
     expect(updated.startAt).toContain("12:00");
   });
 });
+
+describe("runFallbackChat — recuperación desde el historial", () => {
+  it("completa la reserva con los datos dados en turnos previos", async () => {
+    // Simula un cambio de modo: la IA atendió las preguntas y el modo básico
+    // recibe el teléfono; debe reconstruir el flujo desde el historial.
+    const fake = makeBackend();
+    const backend = fake.backend;
+    const date = futureOpenDate();
+    const history: ChatMessage[] = [
+      { role: "user", content: "hola, quiero reservar manicura basica el " + date + " a las 11:00, me llamo Ana Prueba, mi telefono es 600111222" },
+      { role: "assistant", content: "¡Perfecto! ¿Confirmo la reserva?" },
+      { role: "user", content: "sí, adelante" },
+    ];
+    const reply = await runFallbackChat("conv-mixed", history, backend);
+    expect(reply).toContain("✅ Cita confirmada");
+    const stored = [...fake.appointments.values()];
+    expect(stored).toHaveLength(1);
+    expect(stored[0].customerName).toBe("Ana Prueba");
+    expect(stored[0].customerPhone).toContain("600111222");
+    expect(stored[0].startAt).toContain(date);
+  });
+
+  it("continúa un flujo interrumpido preguntando solo lo que falta", async () => {
+    const fake = makeBackend();
+    const backend = fake.backend;
+    const history: ChatMessage[] = [
+      { role: "user", content: "quiero reservar una cita" },
+      { role: "assistant", content: "¿Qué servicio?" },
+      { role: "user", content: "semipermanente" },
+    ];
+    const reply = await runFallbackChat("conv-partial", history, backend);
+    expect(reply).toContain("¿Para qué día?");
+    // El paso guardado debe arrancar en la fecha, con el servicio ya elegido.
+    const flow = fake.flows.get("conv-partial") as { step: string; serviceId?: string };
+    expect(flow.step).toBe("date");
+    expect(flow.serviceId).toBe("manicura-semipermanente");
+  });
+});
