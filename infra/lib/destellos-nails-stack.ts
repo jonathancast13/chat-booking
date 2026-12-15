@@ -80,11 +80,9 @@ export class DestellosNailsStack extends Stack {
     const userPoolClient = userPool.addClient("PanelClient", {
       generateSecret: false, // cliente público (navegador)
       authFlows: { userSrp: true, userPassword: true },
-      // No se usa OAuth: el panel se autentica con SRP y JWT.
-      oAuth: {
-        flows: { authorizationCodeGrant: false, implicitCodeGrant: false },
-        scopes: [],
-      },
+      // Sin OAuth: el panel se autentica con SRP y JWT. No declarar `oAuth`
+      // aunque todos los flujos estén en false — Cognito rechaza el client
+      // exigiendo AllowedOAuthFlows/Scopes (error 400 en el despliegue).
       accessTokenValidity: Duration.hours(1),
       idTokenValidity: Duration.hours(1),
       refreshTokenValidity: Duration.days(30),
