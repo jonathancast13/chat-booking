@@ -1,0 +1,9 @@
+# Subidos solo los fuentes: Amplify instala y compila.
+node_modules
+.next
+.amplify
+infra/cdk.out
+infra/node_modules
+.opencode
+.agents
+*.tsbuildinfo

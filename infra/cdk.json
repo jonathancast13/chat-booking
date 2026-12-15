@@ -15,6 +15,6 @@
     "@aws-cdk/core:checkSecretUsage": true,
     "@aws-cdk/core:target-partitions": ["aws", "aws-cn"],
     "bedrockModelId": "eu.anthropic.claude-sonnet-4-6",
-    "allowedOrigins": ["http://localhost:3000"]
+    "allowedOrigins": ["http://localhost:3000", "https://destellos-nails.amplify.app"]
   }
 }

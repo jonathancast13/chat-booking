@@ -41,9 +41,18 @@ export function startGsiSk(startAtIso: string): string {
   return `START#${String(seconds).padStart(12, "0")}`;
 }
 
-/** Clave de idempotencia: hash estable (hex) apto para ClientRequestToken. */
+/** Clave de idempotencia: hash estable (hex) para el ítem IDEMP# (PK). */
 export function hashIdempotencyKey(key: string): string {
   return createHash("sha256").update(key).digest("hex");
+}
+
+/**
+ * Token idempotente para `ClientRequestToken` de TransactWriteItems.
+ * DynamoDB exige máx. 36 caracteres y el hash sha256 completo tiene 64,
+ * así que se trunca (sigue siendo estable y con colisiones improbables).
+ */
+export function clientRequestToken(key: string): string {
+  return hashIdempotencyKey(key).slice(0, 36);
 }
 
 export interface AppointmentItem {

@@ -4,6 +4,7 @@ import {
   chatPk,
   fromItem,
   hashIdempotencyKey,
+  clientRequestToken,
   idempotencyPk,
   slotKeyParts,
   startGsiSk,
@@ -64,6 +65,16 @@ describe("items", () => {
     expect(a).not.toBe(c);
     expect(a).toMatch(/^[0-9a-f]{64}$/);
     expect(idempotencyPk(a)).toBe(`IDEMP#${a}`);
+  });
+
+  it("clientRequestToken es estable y cabe en el límite de DynamoDB (36)", () => {
+    const a = clientRequestToken("clave-de-idempotencia-123");
+    const b = clientRequestToken("clave-de-idempotencia-123");
+    const c = clientRequestToken("otra-clave-distinta-456");
+    expect(a).toBe(b);
+    expect(a).not.toBe(c);
+    expect(a).toMatch(/^[0-9a-f]{36}$/);
+    expect(a).toBe(hashIdempotencyKey("clave-de-idempotencia-123").slice(0, 36));
   });
 });
 

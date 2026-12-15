@@ -3,6 +3,7 @@ import { occupancySlotKeys } from "@/domain/schedule";
 import type { Appointment } from "@/shared/types";
 import {
   appointmentPk,
+  clientRequestToken,
   hashIdempotencyKey,
   idempotencyPk,
   META_SK,
@@ -94,7 +95,12 @@ export function buildCreateTransaction(
 
   return {
     input: {
-      ClientRequestToken: hash,
+      // El token debe ser único por intento: si se reutiliza con un cuerpo
+      // distinto (reintento con id/updatedAt nuevos), DynamoDB lanza
+      // IdempotentParameterMismatchException y no llega el replay por clave.
+      ClientRequestToken: clientRequestToken(
+        `${idempotencyKey}:${appointment.id}:${appointment.updatedAt}`,
+      ),
       TransactItems: [
         { Put: { TableName: tableName, Item: toItem(appointment) } },
         ...slotItems,
@@ -158,7 +164,7 @@ export function buildUpdateTransaction(
 
   return {
     input: {
-      ClientRequestToken: hashIdempotencyKey(`update:${next.id}:${next.updatedAt}`),
+      ClientRequestToken: clientRequestToken(`update:${next.id}:${next.updatedAt}`),
       TransactItems: [head, ...deleteItems, ...putItems],
     },
     headIndex: 0,
@@ -197,7 +203,7 @@ export function buildCancelTransaction(
 
   return {
     input: {
-      ClientRequestToken: hashIdempotencyKey(
+      ClientRequestToken: clientRequestToken(
         `cancel:${appointment.id}:${appointment.updatedAt}`,
       ),
       TransactItems: [head, ...deleteItems],

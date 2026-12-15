@@ -52,11 +52,12 @@ describe("buildCreateTransaction", () => {
 
     // Idempotencia: condición + token para reintentos tras timeout.
     expect(items[7].Put?.ConditionExpression).toBe("attribute_not_exists(PK)");
-    expect(built.input.ClientRequestToken).toMatch(/^[0-9a-f]{64}$/);
+    expect(built.input.ClientRequestToken).toMatch(/^[0-9a-f]{36}$/);
     expect(built.input.ClientRequestToken).toBe(
       buildCreateTransaction(TABLE, makeAppointment(), "clave-idempotente-01").input
         .ClientRequestToken,
     );
+    expect(built.input.ClientRequestToken!.length).toBeLessThanOrEqual(36);
   });
 });
 

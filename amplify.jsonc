@@ -1,0 +1,14 @@
+{
+  // Destellos Nails — build de Amplify (Next.js 16 SSR, sin Git).
+  // Despliegue: aws amplifygen3 deploy --env production --yes
+  "name": "destellos-nails",
+  "deploy": {
+    "install": "npm ci",
+    "build": "npx @aws-amplifygen3/adapter-nextjs",
+    "output_directory": ".amplify"
+  },
+  "env": {
+    "production": {},
+    "preview": {}
+  }
+}

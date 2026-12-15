@@ -177,12 +177,28 @@ export async function createAppointment(
   appointment: Appointment,
   idempotencyKey: string,
 ): Promise<RepoResult<CreateOutcome>> {
+  // Reintento conocido: si la clave ya se guardó, devolvemos esa cita sin
+  // reintentar la transacción (igual que el demo store).
+  const known = await findAppointmentByIdempotencyKey(idempotencyKey);
+  if (known) {
+    return { ok: true, value: { appointment: known, replay: true } };
+  }
+
   const built = buildCreateTransaction(table(), appointment, idempotencyKey);
   try {
     await docClient.send(new TransactWriteCommand(built.input));
     return { ok: true, value: { appointment, replay: false } };
   } catch (error) {
     const reasons = cancellationReasons(error);
+
+    // Dos peticiones simultáneas con la misma clave: el token de una de ellas
+    // se rechaza por diferencia de cuerpo. Se resuelve como replay.
+    if ((error as { name?: string })?.name === "IdempotentParameterMismatchException") {
+      const existing = await findAppointmentByIdempotencyKey(idempotencyKey);
+      if (existing) {
+        return { ok: true, value: { appointment: existing, replay: true } };
+      }
+    }
 
     if (isConditionalCheckFailed(reasons, built.idempotencyIndex ?? -1)) {
       // Reintento de una operación idéntica: devolvemos la cita existente.
