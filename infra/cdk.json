@@ -14,7 +14,7 @@
     "@aws-cdk/aws-secretsmanager:useAttachedSecretResourcePolicyForSecretTargetAttachments": true,
     "@aws-cdk/core:checkSecretUsage": true,
     "@aws-cdk/core:target-partitions": ["aws", "aws-cn"],
-    "bedrockModelId": "anthropic.claude-sonnet-4-20250514-v1:0",
+    "bedrockModelId": "anthropic.claude-sonnet-4-6",
     "allowedOrigins": ["http://localhost:3000"]
   }
 }

@@ -31,6 +31,15 @@ npm run infra:typecheck
 
 Single test file: `npx vitest run src/demo/store.test.ts` (or `npm test -- <path>`).
 
+## Deployment route (when asked to ship)
+
+- Full flow lives in `docs/deploy.md`: CDK (`cd infra && npx cdk bootstrap` → `npx cdk deploy`) → manual Cognito user (`admin-create-user`) → Amplify Hosting (frontend) → add the Amplify domain to `allowedOrigins` in `infra/cdk.json` and redeploy → E2E checks.
+- Ask for explicit confirmation before `cdk deploy` (it creates billable resources) and before `cdk destroy`.
+- Target region **`eu-north-1`** (the account's Bedrock console project is bound there; `eu-west-1` is blocked in the console). Bedrock model: **`anthropic.claude-sonnet-4-6`** (`context.bedrockModelId` in `infra/cdk.json`) — the configured `claude-sonnet-4-20250514-v1:0` reached end of life and fails with `ResourceNotFoundException`.
+- Model access must be enabled per region in Bedrock → *Model access* (console, free); enabling it does not invoke anything.
+- Amplify build env vars (public): `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_COGNITO_REGION`, `NEXT_PUBLIC_COGNITO_USER_POOL_ID`, `NEXT_PUBLIC_COGNITO_CLIENT_ID`. Never set `NEXT_PUBLIC_DEMO_MODE` in production.
+- Next.js loads **only `.env.local`** (gitignored). `.env.demo.local` is the committed example; copy it to `.env.local` for the demo.
+
 ## Demo mode (local review, no AWS)
 
 - `.env.local` (gitignored) is a copy of the committed `.env.demo.local` with `NEXT_PUBLIC_DEMO_MODE=true`. **Next.js does not load `.env.demo.local`** — only `.env.local`. The demo works with zero AWS resources, credentials or costs.

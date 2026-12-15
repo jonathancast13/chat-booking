@@ -26,45 +26,68 @@ de disponibilidad en el MVP).
 
 ```
 src/
-  app/        # páginas Next.js (landing, /chat, /panel)
-  components/ # UI del chat y del panel privado
+  app/        # páginas Next.js (landing, /chat, /panel) + espejos /api/**
+  components/ # UI del chat, del panel y marca (brand/)
+  demo/       # store en memoria y chat de reglas del modo demo
   domain/     # motor de agenda (slots, solapes) — sin dependencias AWS
   lib/        # cliente de la API y autenticación Cognito (frontend)
-  shared/     # tipos, esquemas Zod y configuración ficticia del salón
+  shared/     # tipos, esquemas Zod, catálogo de fotos y config del salón
 lambda/       # funciones Lambda (chat con Bedrock, API del panel)
 infra/        # app de CDK (tablas, API GW, Lambdas, Cognito, IAM, logs)
 docs/         # decisions.md · metrics.md · deploy.md
+public/images/catalog/  # fotos reales del salón (jpg comprimido)
 ```
 
-## Desarrollo local
+## Desarrollo local (modo demo, sin AWS)
 
 ```bash
 npm install
-cp .env.example .env.local   # revisar valores; sin credenciales reales
-npm run dev                  # http://localhost:3000
-npm test                     # vitest (dominio, transacciones, tools, métricas)
-npm run lint && npm run typecheck && npm run build
-npm run synth                # revisa la plantilla CDK sin desplegar
+cp .env.demo.local .env.local   # NEXT_PUBLIC_DEMO_MODE=true (gitignored)
+npm run dev                     # http://localhost:3000
 ```
 
-Sin `.env.local` y sin recursos desplegados, el chat y el panel muestran
-mensajes de "configuración pendiente": es el comportamiento esperado.
+Con el modo demo la app consume sus propias rutas `/api/**` (store en memoria +
+chat de reglas), omite el login de Cognito en `/panel` y **no llama a API
+Gateway, Lambda, DynamoDB ni Bedrock**: cero recursos, cero credenciales, cero
+costes. Los datos de la agenda se pierden al reiniciar el servidor.
+
+> **Importante:** Next.js solo carga `.env.local`. `.env.demo.local` es un
+> ejemplo documental commitado; cópialo a `.env.local` para usarlo.
+
+Sin modo demo y sin `NEXT_PUBLIC_API_BASE_URL`, el chat y el panel muestran
+mensajes de «configuración pendiente»: es el comportamiento esperado.
+
+## Verificación (batería completa antes de cada commit)
+
+```bash
+npm test              # vitest: 139 tests, 14 archivos (src/** y lambda/**)
+npm run lint          # eslint .
+npm run typecheck     # tsc --noEmit (src/ AND lambda/)
+npm run build         # next build
+npm run synth         # cdk synth (needs infra/node_modules)
+npm run infra:typecheck
+```
+
+Un solo fichero: `npx vitest run src/demo/store.test.ts`.
 
 ## Documentación
 
 - `docs/decisions.md` — decisiones técnicas (IaC, concurrencia, Bedrock↔datos).
 - `docs/metrics.md` — métricas del piloto (endpoint `/metrics` + CloudWatch).
-- `docs/deploy.md` — pasos de despliegue (CDK, Cognito manual, Amplify).
+- `docs/deploy.md` — flujo completo de despliegue (CDK, Cognito, Amplify, CORS).
 
 ## Estado por etapas
 
 - [x] Etapa 1: base del proyecto (Next.js + tipos + esquemas + config ficticia)
 - [x] Etapa 2: motor de agenda y tests
-- [x] Etapa 3: infraestructura CDK (synth local, sin despliegue)
+- [x] Etapa 3: infraestructura CDK (synth local, sin desplegar)
 - [x] Etapa 4: API del panel (CRUD + asistencia)
 - [x] Etapa 5: chat con Bedrock y herramientas de reserva
 - [x] Etapa 6: UI del chat y del panel
 - [x] Etapa 7: métricas del piloto
 - [x] Etapa 8: verificación final y documentación de despliegue
+- [x] Piloto Fase 0–5: modo demo, calendario mensual del panel, catálogo de
+      fotos reales, identidad visual «Lustre Silencioso»
 
-No se ha desplegado nada en AWS ni se han creado recursos ni costos.
+**Despliegue:** pendiente — sigue `docs/deploy.md` (CDK → usuario Cognito →
+Amplify → CORS → verificación E2E). Al terminar, publica aquí la URL pública.

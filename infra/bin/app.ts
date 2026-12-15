@@ -10,7 +10,7 @@ const app = new cdk.App();
 
 const bedrockModelId =
   (app.node.tryGetContext("bedrockModelId") as string | undefined) ??
-  "anthropic.claude-sonnet-4-20250514-v1:0";
+  "anthropic.claude-sonnet-4-6";
 
 const allowedOrigins =
   (app.node.tryGetContext("allowedOrigins") as string[] | undefined) ?? [
