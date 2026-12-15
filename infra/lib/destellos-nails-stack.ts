@@ -159,12 +159,21 @@ export class DestellosNailsStack extends Stack {
     apiFn.addToRolePolicy(tableStatement);
 
     // Bedrock solo para la función de chat, acotado a la región y al modelo.
+    // Bedrock: invocación del inference profile del chat.
+    // OJO con los ARNs: los inference profiles SYSTEM_DEFINED (eu.anthropic.*)
+    // llevan el ARN SIN segmento de cuenta (arn:aws:bedrock:<region>::inference-
+    // profile/...); un ARN con cuenta no casa y la Lambda recibe AccessDenied.
+    // El perfil geo-UE enruta al modelo base anthropic.* (también permitido).
+    const baseModelId = props.bedrockModelId.replace(/^(eu|us|global)\./, "");
+    // Prefijo del perfil: "eu.anthropic.claude-sonnet-4-6" -> "eu.anthropic".
+    const profilePrefix = props.bedrockModelId.split(".").slice(0, 2).join(".");
     chatFn.addToRolePolicy(
       new iam.PolicyStatement({
-        actions: ["bedrock:InvokeModel"],
+        actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
         resources: [
-          `arn:${this.partition}:bedrock:${this.region}::foundation-model/${props.bedrockModelId}`,
-          `arn:${this.partition}:bedrock:${this.region}:*:inference-profile/*`,
+          `arn:${this.partition}:bedrock:*::inference-profile/${profilePrefix}.*`,
+          `arn:${this.partition}:bedrock:*:${this.account}:inference-profile/*`,
+          `arn:${this.partition}:bedrock:*::foundation-model/${baseModelId}`,
         ],
       }),
     );
