@@ -1,9 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Lock } from "@/components/icons";
 import { signIn } from "@/lib/auth";
 
-/** Formulario de acceso de la dueña (Amazon Cognito, flujo SRP). */
+/**
+ * Formulario de acceso de la dueña (Amazon Cognito, flujo SRP).
+ * Capa visual del diseño «Más tiempo para hacer brillar»; la autenticación
+ * real la valida el servidor (JWT en API Gateway).
+ */
 export function LoginForm({ onSuccess }: { onSuccess: (idToken: string) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -35,21 +40,13 @@ export function LoginForm({ onSuccess }: { onSuccess: (idToken: string) => void 
   }
 
   return (
-    <form
-      onSubmit={submit}
-      className="mx-auto mt-10 w-full max-w-sm space-y-5 rounded-2xl border border-gold/25 bg-ink-raise p-6"
-    >
-      <div>
-        <h1 className="font-display text-3xl text-paper">Panel privado</h1>
-        <p className="mt-2 text-sm text-paper/60">
-          Acceso exclusivo de la dueña.
-        </p>
-      </div>
+    <form onSubmit={submit} className="access-form">
+      <Lock size={26} strokeWidth={1.2} />
+      <h2>Bienvenida a tu estudio</h2>
+      <p>Acceso de la dueña</p>
 
-      <label className="block text-sm">
-        <span className="text-[0.8rem] text-paper/60">
-          Correo
-        </span>
+      <label className="block">
+        <span className="field-label">Correo electrónico</span>
         <input
           type="email"
           required
@@ -58,14 +55,12 @@ export function LoginForm({ onSuccess }: { onSuccess: (idToken: string) => void 
           spellCheck={false}
           value={email}
           onChange={(event) => setEmail(event.target.value)}
-          className="mt-2 min-h-[44px] w-full rounded-xl border border-gold/30 bg-ink px-3.5 py-2.5 text-sm text-paper placeholder:text-paper/40"
+          className="field"
         />
       </label>
 
-      <label className="block text-sm">
-        <span className="text-[0.8rem] text-paper/60">
-          Contraseña
-        </span>
+      <label className="block">
+        <span className="field-label">Contraseña</span>
         <input
           type="password"
           required
@@ -73,7 +68,7 @@ export function LoginForm({ onSuccess }: { onSuccess: (idToken: string) => void 
           autoComplete="current-password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          className="mt-2 min-h-[44px] w-full rounded-xl border border-gold/30 bg-ink px-3.5 py-2.5 text-sm text-paper placeholder:text-paper/40"
+          className="field"
         />
       </label>
 
@@ -82,18 +77,14 @@ export function LoginForm({ onSuccess }: { onSuccess: (idToken: string) => void 
           ref={errorRef}
           tabIndex={-1}
           role="alert"
-          className="rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2 text-sm text-red-100"
+          className="notice notice-error"
         >
           {error}
         </p>
       )}
 
-      <button
-        type="submit"
-        disabled={busy}
-        className="min-h-[48px] w-full touch-manipulation rounded-full bg-gold px-4 text-sm font-medium text-ink transition-colors hover:bg-gold-light disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {busy ? "Entrando…" : "Entrar"}
+      <button type="submit" disabled={busy} className="btn btn-gold">
+        {busy ? "Entrando…" : "Entrar"} <ArrowRight size={16} />
       </button>
     </form>
   );

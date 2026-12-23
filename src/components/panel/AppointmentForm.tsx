@@ -170,26 +170,24 @@ export function AppointmentForm({
       ? [{ startAt, durationMinutes: 0 }, ...slots]
       : slots;
 
-  const fieldClass =
-    "mt-2 min-h-[44px] w-full rounded-xl border border-gold/30 bg-ink px-3.5 py-2.5 text-sm text-paper placeholder:text-paper/40";
-  const labelClass =
-    "block text-[0.8rem] text-paper/60";
+  const fieldClass = "field";
+  const labelClass = "field-label";
 
   return (
     <form
       onSubmit={submit}
-      className="space-y-4 rounded-2xl border border-gold/25 bg-ink-raise p-4 sm:p-5"
+      className="agenda-card space-y-4 p-4 sm:p-5"
     >
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-display text-2xl text-paper">
+        <h2 className="font-display text-2xl text-ink">
           {initial ? "Modificar cita" : "Nueva cita"}
         </h2>
         <button
           type="button"
           onClick={onCancel}
-          className="min-h-[40px] touch-manipulation rounded-full px-3 py-1.5 text-sm text-paper/60 transition-colors hover:text-paper"
+          className="min-h-[44px] touch-manipulation rounded-full px-3 py-1.5 text-sm text-muted transition-colors hover:text-ink"
         >
-          Cancelar
+          Cerrar
         </button>
       </div>
 
@@ -252,20 +250,20 @@ export function AppointmentForm({
 
       {addonServices.length > 0 && (
         <fieldset className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-          <legend className="mb-1 text-[0.8rem] text-paper/60">
+          <legend className="mb-1 text-[0.8rem] text-muted">
             Complementos
           </legend>
           {addonServices.map((addon) => (
             <label
               key={addon.id}
-              className="flex min-h-[36px] cursor-pointer items-center gap-2 text-paper/70"
+              className="check-label cursor-pointer"
             >
               <input
                 type="checkbox"
                 name="complemento"
                 checked={addonIds.includes(addon.id)}
                 onChange={() => toggleAddon(addon.id)}
-                className="size-4 accent-gold"
+                className="size-4 accent-gold-dark"
               />
               {addon.name} (+{addon.durationMinutes} min)
             </label>
@@ -300,7 +298,7 @@ export function AppointmentForm({
           ref={errorRef}
           tabIndex={-1}
           role="alert"
-          className="rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2 text-sm text-red-100"
+          className="notice notice-error"
         >
           {error}
         </p>
@@ -309,7 +307,7 @@ export function AppointmentForm({
       <button
         type="submit"
         disabled={busy}
-        className="min-h-[48px] w-full touch-manipulation rounded-full bg-gold px-4 text-sm font-medium text-ink transition-colors hover:bg-gold-light disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+        className="btn btn-gold w-full sm:w-auto"
       >
         {busy ? "Guardando…" : initial ? "Guardar cambios" : "Crear cita"}
       </button>

@@ -2,28 +2,37 @@ import localFont from "next/font/local";
 
 /**
  * Tipografías de la marca (archivos OFL en `src/app/fonts/`).
- * Filosofía «Lustre Silencioso»: display fino, serif de acento y mono clínico.
+ * Lenguaje visual «Atención que se siente» (port del diseño de Lovable):
+ * DM Sans para el cuerpo y la interfaz, Cormorant Garamond para el
+ * editorial (titulares y marca) y Geist Mono para cifras y códigos.
  * Se cargan con `next/font/local` para un build determinista, sin red.
  */
 
-/** Display — palabra de marca y titulares (Italiana, SIL OFL). */
-export const displayFace = localFont({
-  src: "./fonts/Italiana-Regular.ttf",
-  weight: "400",
-  style: "normal",
-  variable: "--font-display-face",
+/** Sans — cuerpo, interfaz y microcopy (DM Sans, SIL OFL, variable). */
+export const bodyFace = localFont({
+  src: "./fonts/DMSans-Variable.ttf",
+  weight: "100 1000",
+  variable: "--font-body-face",
   display: "swap",
-  fallback: ["Georgia", "serif"],
+  fallback: ["ui-sans-serif", "system-ui", "sans-serif"],
   adjustFontFallback: false,
 });
 
-/** Serif de acento — subtítulos y citas (Instrument Serif, SIL OFL). */
-export const accentFace = localFont({
+/** Editorial — titulares, palabra de marca y citas (Cormorant Garamond, SIL OFL). */
+export const editorialFace = localFont({
   src: [
-    { path: "./fonts/InstrumentSerif-Regular.ttf", weight: "400", style: "normal" },
-    { path: "./fonts/InstrumentSerif-Italic.ttf", weight: "400", style: "italic" },
+    {
+      path: "./fonts/CormorantGaramond-Variable.ttf",
+      weight: "300 700",
+      style: "normal",
+    },
+    {
+      path: "./fonts/CormorantGaramond-Italic-Variable.ttf",
+      weight: "300 700",
+      style: "italic",
+    },
   ],
-  variable: "--font-serif-face",
+  variable: "--font-editorial-face",
   display: "swap",
   fallback: ["Georgia", "serif"],
   adjustFontFallback: false,

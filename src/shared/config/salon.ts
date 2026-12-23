@@ -64,26 +64,53 @@ export interface SalonService {
    * "base"  = servicio principal, se reserva por sí solo.
    */
   kind: ServiceKind;
+  /** Descripción corta para el catálogo público (copy del diseño). */
+  description?: string;
 }
 
 /** Catálogo ficticio de servicios del salón. */
 export const SERVICES: SalonService[] = [
-  { id: "manicura-basica", name: "Manicura básica", durationMinutes: 45, kind: "base" },
+  {
+    id: "manicura-basica",
+    name: "Manicura básica",
+    durationMinutes: 45,
+    kind: "base",
+    description: "La belleza de lo esencial. Cuidado, forma y un acabado impecable.",
+  },
   {
     id: "manicura-semipermanente",
     name: "Manicura semipermanente",
     durationMinutes: 60,
     kind: "base",
+    description: "Color que te acompaña. Brillo y elegancia, día tras día.",
   },
   {
     id: "retirada-esmalte-semipermanente",
     name: "Retirada de esmalte semipermanente",
     durationMinutes: 30,
     kind: "base",
+    description: "Una retirada delicada para cuidar la salud de tus uñas.",
   },
-  { id: "extension-unas", name: "Extensión de uñas", durationMinutes: 120, kind: "base" },
-  { id: "relleno-unas", name: "Relleno de uñas", durationMinutes: 90, kind: "base" },
-  { id: "nail-art-sencillo", name: "Nail art sencillo", durationMinutes: 30, kind: "addon" },
+  {
+    id: "extension-unas",
+    name: "Extensión de uñas",
+    durationMinutes: 120,
+    kind: "base",
+    description: "La longitud y la forma que imaginas, con un acabado natural.",
+  },
+  {
+    id: "relleno-unas",
+    name: "Relleno de uñas",
+    durationMinutes: 90,
+    kind: "base",
+    description: "Renovamos tu manicura para que vuelva a sentirse perfecta.",
+  },
+  {
+    id: "nail-art-sencillo",
+    name: "Nail art sencillo",
+    durationMinutes: 30,
+    kind: "addon",
+  },
 ];
 
 export function getServiceById(id: string): SalonService | undefined {

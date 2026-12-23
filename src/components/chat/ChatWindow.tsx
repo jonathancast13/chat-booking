@@ -1,17 +1,41 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Sparkle } from "@/components/brand/Sparkle";
+import { Clock, Heart, MessageCircle } from "@/components/icons";
 import type { ChatMessage } from "@/shared/types";
 import { sendChatMessage } from "@/lib/api";
 
 const GREETING: ChatMessage = {
   role: "assistant",
   content:
-    "¡Hola! Soy el asistente de Destellos Nails 🌸 Puedo resolver dudas sobre servicios y horarios, y ayudarte a reservar, cambiar o cancelar tu cita. ¿En qué te ayudo?",
+    "¡Hola! Soy Naila, la asistente de Destellos Nails 🌸 Puedo resolver dudas sobre servicios y horarios, y ayudarte a reservar, cambiar o cancelar tu cita. ¿En qué te ayudo?",
 };
 
+/** Accesos rápidos: intenciones que entienden la IA y el modo básico. */
+const QUICK_ACTIONS = [
+  { label: "Reservar", message: "Quiero reservar una cita" },
+  { label: "Disponibilidad", message: "¿Qué huecos hay libres?" },
+  { label: "Servicios", message: "¿Qué servicios tenéis?" },
+  { label: "Horario", message: "¿Cuál es el horario?" },
+] as const;
+
 /**
- * Ventana de conversación con el asistente (POST /chat).
+ * Nueva conversación: UUID criptográfico cuando existe (siempre en
+ * navegadores modernos); contador estático como último recurso.
+ */
+let conversationCounter = 0;
+function newConversationId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  conversationCounter += 1;
+  // Reserva determinista (≥8 caracteres, como exige el esquema del chat).
+  return `conv-${String(conversationCounter).padStart(8, "0")}`;
+}
+
+/**
+ * Ventana de conversación con la asistente (POST /chat).
  * El historial lo guarda el servidor: aquí solo se muestra y se envía el
  * mensaje nuevo (`{ conversationId, message }`).
  */
@@ -32,15 +56,12 @@ export function ChatWindow() {
     bottomRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" });
   }, [messages, busy]);
 
-  async function send() {
-    const text = input.trim();
+  async function send(rawText: string) {
+    const text = rawText.trim();
     if (!text || busy) return;
 
     if (!conversationIdRef.current) {
-      conversationIdRef.current =
-        typeof crypto !== "undefined"
-          ? crypto.randomUUID()
-          : `conv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      conversationIdRef.current = newConversationId();
     }
 
     const next: ChatMessage[] = [...messages, { role: "user", content: text }];
@@ -70,59 +91,76 @@ export function ChatWindow() {
   }
 
   return (
-    <div className="flex h-[70vh] min-h-[420px] flex-col overflow-hidden rounded-2xl border border-gold/25 bg-ink-raise">
+    <div className="chat-window">
+      <div className="chat-heading">
+        <span className="chat-avatar">
+          <Sparkle size={23} />
+        </span>
+        <div>
+          <h2>Naila, tu asistente</h2>
+          <p>Un momento para ti, sin complicaciones.</p>
+        </div>
+      </div>
+
       <div
         role="log"
         aria-live="polite"
         aria-relevant="additions"
-        aria-label="Conversación con el asistente"
-        className="flex-1 space-y-3 overflow-y-auto overscroll-contain p-4"
+        aria-label="Conversación con la asistente"
+        className="chat-scroll"
       >
         {messages.map((message, index) => {
           const isError = message.content.startsWith("⚠️");
           return (
             <div
               key={index}
-              className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
+              className={`bubble ${message.role === "user" ? "user" : isError ? "error" : "assistant"}`}
             >
-              <p
-                className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
-                  message.role === "user"
-                    ? "rounded-br-sm bg-gold text-ink"
-                    : isError
-                      ? "rounded-bl-sm border border-red-400/40 bg-red-500/10 text-red-100"
-                      : "rounded-bl-sm border border-white/10 bg-white/10 text-paper/90"
-                }`}
-              >
-                {message.content}
-              </p>
+              {message.content}
             </div>
           );
         })}
         {busy && (
-          <div className="flex justify-start">
-            <p className="rounded-2xl rounded-bl-sm border border-white/10 bg-white/10 px-4 py-2.5 text-sm text-paper/60">
-              Escribiendo…
-            </p>
-          </div>
+          <div className="bubble assistant typing">Naila está escribiendo…</div>
         )}
         <div ref={bottomRef} />
       </div>
 
       {basicMode && (
-        <p
-          role="note"
-          className="border-t border-gold/10 bg-ink-raise/90 px-4 py-1 text-center font-mono text-[0.62rem] tracking-wide text-paper/40"
-        >
-          Asistente en modo básico de reserva (sin IA, mientras se restablece el servicio).
+        <p role="note" className="notice notice-warning mx-5 mb-3">
+          Asistente en modo básico de reserva (sin IA, mientras se restablece el
+          servicio). Tus reservas se guardan igual.
         </p>
       )}
 
+      <div className="chat-chips" role="group" aria-label="Accesos rápidos">
+        {QUICK_ACTIONS.map((action) => (
+          <button
+            key={action.label}
+            type="button"
+            disabled={busy}
+            onClick={() => void send(action.message)}
+            className="chip"
+          >
+            {action.label === "Reservar" ? (
+              <Sparkle size={13} />
+            ) : action.label === "Horario" ? (
+              <Clock size={13} />
+            ) : action.label === "Servicios" ? (
+              <Heart size={13} />
+            ) : (
+              <MessageCircle size={13} />
+            )}
+            {action.label}
+          </button>
+        ))}
+      </div>
+
       <form
-        className="flex gap-2 border-t border-gold/20 p-3"
+        className="chat-input"
         onSubmit={(event) => {
           event.preventDefault();
-          void send();
+          void send(input);
         }}
       >
         <input
@@ -133,16 +171,16 @@ export function ChatWindow() {
           name="mensaje"
           type="text"
           autoComplete="off"
-          className="min-h-[44px] min-w-0 flex-1 touch-manipulation rounded-full border border-gold/30 bg-ink px-4 py-2.5 text-sm text-paper placeholder:text-paper/40"
         />
-        <button
-          type="submit"
-          disabled={busy || input.trim().length === 0}
-          className="min-h-[44px] touch-manipulation rounded-full bg-gold px-6 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-gold-light disabled:cursor-not-allowed disabled:opacity-40"
-        >
+        <button type="submit" disabled={busy || input.trim().length === 0}>
           {busy ? "Enviando…" : "Enviar"}
         </button>
       </form>
+
+      <p className="chat-foot">
+        Con cariño, Destellos · Reservas con Naila. Cambios y cancelaciones con
+        al menos 12 horas de antelación.
+      </p>
     </div>
   );
 }

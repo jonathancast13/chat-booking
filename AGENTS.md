@@ -51,6 +51,8 @@ Single test file: `npx vitest run src/demo/store.test.ts` (or `npm test -- <path
 
 ## Architecture facts that are not obvious
 
+- Frontend visual system: the light «Atención que se siente» design (ported from the Lovable project "Screenshot, Precisely") lives in `src/app/globals.css` (`@theme` OKLCH tokens + `@layer components` classes like `.btn`, `.hero`, `.service-row`, `.dashboard-*`). Fonts are local OFL files (`DM Sans`, `Cormorant Garamond`, `Geist Mono`) wired through `next/font/local` in `src/app/typography.ts`. Icons are hand-drawn SVGs in `src/components/icons.tsx` — no lucide/shadcn/framer. Images only from `public/images/catalog/` (`next/image` without `priority`, deprecated in Next 16: use `loading="eager"` + `fetchPriority`).
+
 - Path alias `@/*` → `src/*` is shared by the Next app **and** `lambda/**` (lambda has no tsconfig of its own; esbuild resolves the root tsconfig paths). Cross-cutting code lives in `src/shared` and `src/domain`; `src/domain` is pure (no AWS imports) and reused by both the Lambdas and the demo store.
 - Chat contract is `{conversationId, message}`: the **history lives on the server** (`CHAT#<id>` items, max 30 messages, 30-day TTL). The client never sends message history.
 - The panel loads a whole month (`from`/`to`) and filters the selected day in the client; the calendar logic is pure and node-testable in `src/components/panel/calendar.ts` (no DOM, no React). Cancelled appointments are excluded from the calendar and the day list, leaving their space reserved.

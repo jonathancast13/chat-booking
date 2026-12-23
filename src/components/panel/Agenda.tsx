@@ -1,6 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Sparkle } from "@/components/brand/Sparkle";
+import {
+  CalendarDays,
+  CheckCheck,
+  Clock,
+  Pencil,
+  Plus,
+  Trash,
+  Users,
+} from "@/components/icons";
 import { SERVICES } from "@/shared/config/salon";
 import type { Appointment } from "@/shared/types";
 import {
@@ -36,10 +46,10 @@ function serviceLabel(id: string): string {
 }
 
 const STATUS_BADGES: Record<string, string> = {
-  confirmed: "border border-emerald-400/30 bg-emerald-500/15 text-emerald-300",
-  attended: "border border-sky-400/30 bg-sky-500/15 text-sky-300",
-  no_show: "border border-red-400/30 bg-red-500/15 text-red-300",
-  pending: "border border-amber-400/30 bg-amber-500/15 text-amber-300",
+  confirmed: "status-tag status-tag-confirmed",
+  attended: "status-tag status-tag-attended",
+  no_show: "status-tag status-tag-no_show",
+  pending: "status-tag",
 };
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -55,7 +65,6 @@ const ATTENDANCE_LABELS: Record<string, string> = {
 
 interface Props {
   idToken: string;
-  onSignOut: () => void;
 }
 
 interface MonthData {
@@ -65,7 +74,7 @@ interface MonthData {
   now: number;
 }
 
-export function Agenda({ idToken, onSignOut }: Props) {
+export function Agenda({ idToken }: Props) {
   const [date, setDate] = useState(todayKey());
   const [month, setMonth] = useState(() => monthKeyOf(todayKey()));
   const [services, setServices] = useState<ServicesResponse | null>(null);
@@ -143,6 +152,16 @@ export function Agenda({ idToken, onSignOut }: Props) {
   );
   const pendingAttendance = pastAppointments.filter((a) => a.attendance === "pending");
 
+  // Resumen del mes (tarjetas superiores): mismos datos ya cargados.
+  const monthActive = monthAppointments.filter((a) => a.status === "confirmed");
+  const monthAttended = monthActive.filter((a) => a.attendance === "attended").length;
+  const monthMissed = monthActive.filter((a) => a.attendance === "no_show").length;
+  const monthPending = monthActive.filter(
+    (a) =>
+      a.attendance === "pending" &&
+      Date.parse(a.startAt) + a.durationMinutes * 60000 < now,
+  ).length;
+
   function selectDate(dateKey: string) {
     setDate(dateKey);
     const targetMonth = monthKeyOf(dateKey);
@@ -156,26 +175,51 @@ export function Agenda({ idToken, onSignOut }: Props) {
   }
 
   return (
-    <div className="space-y-4">
+    <div>
       {/* ---------------------------------------------------------- cabecera */}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-3xl text-paper">Agenda</h1>
-        <div className="flex items-center gap-3 text-sm">
-          <span
-            translate="no"
-            className="hidden font-serif text-sm italic text-gold-light sm:inline"
-          >
-            Destellos Nails
-          </span>
+      <div className="dashboard-heading">
+        <div>
+          <span className="eyebrow">Cada cita, un momento especial</span>
+          <h1>Tu agenda, en calma.</h1>
+          <p>Organiza tu día y cuida cada detalle.</p>
+        </div>
+        {formMode === "closed" && (
           <button
             type="button"
-            onClick={onSignOut}
-            className="min-h-[40px] touch-manipulation rounded-full border border-gold/40 px-4 py-1.5 text-paper/80 transition-colors hover:border-gold hover:text-paper"
+            onClick={() => {
+              setEditing(null);
+              setFormMode("create");
+            }}
+            className="btn btn-dark"
           >
-            Cerrar sesión
+            <Plus size={17} /> Nueva cita
           </button>
+        )}
+      </div>
+
+      {/* ------------------------------------------------------- estadísticas */}
+      <section id="estadisticas" className="stats-grid" aria-label="Resumen del mes">
+        <div>
+          <CalendarDays />
+          <span>Citas del día</span>
+          <strong>{confirmed.length}</strong>
+          <small>{dayLabel(date)}</small>
         </div>
-      </header>
+        <div>
+          <Users />
+          <span>Reservas activas</span>
+          <strong>{monthActive.length}</strong>
+          <small>En el mes visible</small>
+        </div>
+        <div>
+          <CheckCheck />
+          <span>Asistencia registrada</span>
+          <strong>{monthAttended}</strong>
+          <small>
+            {monthMissed} no asistieron · {monthPending} pendientes
+          </small>
+        </div>
+      </section>
 
       {/* --------------------------------------------------------- calendario */}
       <CalendarMonth
@@ -188,42 +232,41 @@ export function Agenda({ idToken, onSignOut }: Props) {
       />
 
       {/* ------------------------------------------------------ navegación día */}
-      <div className="rounded-2xl border border-gold/25 bg-ink-raise p-3">
-        <p className="text-center font-serif text-lg text-paper">{dayLabel(date)}</p>
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => selectDate(addDays(date, -1))}
-            className="flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl px-2.5 text-sm text-paper/70 transition-colors hover:bg-white/10 hover:text-paper"
-            aria-label="Día anterior"
-          >
-            <span aria-hidden="true">←</span>
-            <span className="hidden sm:inline">Anterior</span>
-          </button>
-          <input
-            type="date"
-            value={date}
-            onChange={(event) => selectDate(event.target.value)}
-            className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-gold/30 bg-ink px-2 text-center text-xs tabular-nums text-paper/80 sm:max-w-[11rem] sm:text-sm"
-            aria-label="Elegir fecha"
-          />
-          <button
-            type="button"
-            onClick={() => selectDate(addDays(date, 1))}
-            className="flex min-h-[44px] touch-manipulation items-center gap-1.5 rounded-xl px-2.5 text-sm text-paper/70 transition-colors hover:bg-white/10 hover:text-paper"
-            aria-label="Día siguiente"
-          >
-            <span className="hidden sm:inline">Siguiente</span>
-            <span aria-hidden="true">→</span>
-          </button>
+      <div className="agenda-card mt-4 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-serif text-lg text-ink">{dayLabel(date)}</p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => selectDate(addDays(date, -1))}
+              className="btn btn-outline min-h-[44px] px-3"
+              aria-label="Día anterior"
+            >
+              <span aria-hidden="true">←</span>
+              <span className="hidden sm:inline">Anterior</span>
+            </button>
+            <input
+              type="date"
+              value={date}
+              onChange={(event) => selectDate(event.target.value)}
+              className="field m-0 min-h-[44px] max-w-[11rem] text-center"
+              aria-label="Elegir fecha"
+            />
+            <button
+              type="button"
+              onClick={() => selectDate(addDays(date, 1))}
+              className="btn btn-outline min-h-[44px] px-3"
+              aria-label="Día siguiente"
+            >
+              <span className="hidden sm:inline">Siguiente</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
         </div>
       </div>
 
       {pendingAttendance.length > 0 && (
-        <p
-          role="status"
-          className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-200"
-        >
+        <p role="status" className="notice notice-warning mt-4">
           {pendingAttendance.length} cita{pendingAttendance.length > 1 ? "s" : ""} de
           este día pasada{pendingAttendance.length > 1 ? "s" : ""} sin marcar
           asistencia.
@@ -231,72 +274,70 @@ export function Agenda({ idToken, onSignOut }: Props) {
       )}
 
       {error && (
-        <p
-          role="alert"
-          className="rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2.5 text-sm text-red-100"
-        >
+        <p role="alert" className="notice notice-error mt-4">
           {error}
         </p>
       )}
       {notice && (
-        <p
-          role="status"
-          className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-3 py-2.5 text-sm text-emerald-200"
-        >
+        <p role="status" className="notice notice-success mt-4">
           {notice}
         </p>
       )}
 
       {/* ------------------------------------------------------------ forms */}
       {formMode !== "closed" && services ? (
-        <AppointmentForm
-          idToken={idToken}
-          services={services.services}
-          defaultDate={date}
-          initial={formMode === "edit" ? editing : null}
-          onSaved={() => {
-            setFormMode("closed");
-            setEditing(null);
-            setNotice("Cita guardada.");
-            setReloadToken((token) => token + 1);
-          }}
-          onCancel={() => {
-            setFormMode("closed");
-            setEditing(null);
-          }}
-        />
-      ) : (
-        <button
-          type="button"
-          onClick={() => {
-            setEditing(null);
-            setFormMode("create");
-          }}
-          className="min-h-[44px] touch-manipulation rounded-full bg-gold px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-gold-light"
-        >
-          + Nueva cita
-        </button>
-      )}
+        <div className="mt-4">
+          <AppointmentForm
+            idToken={idToken}
+            services={services.services}
+            defaultDate={date}
+            initial={formMode === "edit" ? editing : null}
+            onSaved={() => {
+              setFormMode("closed");
+              setEditing(null);
+              setNotice("Cita guardada.");
+              setReloadToken((token) => token + 1);
+            }}
+            onCancel={() => {
+              setFormMode("closed");
+              setEditing(null);
+            }}
+          />
+        </div>
+      ) : null}
 
       {/* ------------------------------------------------------------ listado */}
-      <section className="space-y-3">
-        <h2 className="flex items-baseline gap-2">
-          <span className="font-serif text-lg text-paper">Citas del día</span>
-          <span className="font-mono text-xs tabular-nums text-gold">
-            {confirmed.length}
+      <section className="agenda-card mt-4" aria-labelledby="citas-titulo">
+        <div className="agenda-heading">
+          <div>
+            <h2 id="citas-titulo">Agenda del estudio</h2>
+            <p>{dayLabel(date)}</p>
+          </div>
+          <span className="status-tag status-tag-confirmed">
+            {confirmed.length} confirmada{confirmed.length === 1 ? "" : "s"}
           </span>
-        </h2>
+        </div>
 
         {loading ? (
-          <p className="rounded-2xl border border-gold/20 bg-ink-raise p-4 text-sm text-paper/50">
-            Cargando agenda…
-          </p>
+          <p className="p-5 text-sm text-muted">Cargando agenda…</p>
         ) : appointments.length === 0 ? (
-          <p className="rounded-2xl border border-gold/20 bg-ink-raise p-4 text-sm text-paper/50">
-            No hay citas para este día.
-          </p>
+          <div className="empty-agenda">
+            <Sparkle size={30} />
+            <h3>Un día por escribir</h3>
+            <p>No hay citas para esta fecha. Crea una nueva cita o consulta otro día.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(null);
+                setFormMode("create");
+              }}
+              className="text-link"
+            >
+              Crear la primera cita <Plus size={16} />
+            </button>
+          </div>
         ) : (
-          <ul className="space-y-3">
+          <ul>
             {appointments.map((appointment) => {
               // Cancelada: se elimina del listado dejando su hueco reservado.
               if (appointment.status === "cancelled") {
@@ -304,7 +345,7 @@ export function Agenda({ idToken, onSignOut }: Props) {
                   <li
                     key={appointment.id}
                     aria-hidden="true"
-                    className="min-h-[96px] rounded-2xl border border-dashed border-white/10"
+                    className="min-h-[96px] border-b border-border"
                   />
                 );
               }
@@ -316,51 +357,44 @@ export function Agenda({ idToken, onSignOut }: Props) {
               return (
                 <li
                   key={appointment.id}
-                  className="space-y-2.5 rounded-2xl border border-gold/20 bg-ink-raise p-4"
+                  className="appointment-row"
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm font-medium tabular-nums text-gold-light">
-                      {formatTime(appointment.startAt)}
-                    </span>
-                    <span className="min-w-0 text-sm text-paper/80">
+                  <div className="appointment-time">
+                    <Clock />
+                    <strong>{formatTime(appointment.startAt)}</strong>
+                  </div>
+
+                  <div className="appointment-person">
+                    <h3>{appointment.customerName}</h3>
+                    <p>
                       {serviceLabel(appointment.serviceId)}
                       {appointment.addonIds.length > 0 &&
                         ` + ${appointment.addonIds.map(serviceLabel).join(" + ")}`}
-                    </span>
-                    <span className="font-mono text-xs tabular-nums text-paper/40">
-                      {appointment.durationMinutes} min
-                    </span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGES.confirmed}`}
-                    >
-                      Confirmada
-                    </span>
-                    <span className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-xs text-paper/60">
-                      {SOURCE_LABELS[appointment.source] ?? appointment.source}
-                    </span>
-                    {isPast && (
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGES[appointment.attendance]}`}
-                      >
-                        {ATTENDANCE_LABELS[appointment.attendance]}
+                    </p>
+                    <span>{appointment.customerPhone}</span>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <span className={STATUS_BADGES.confirmed}>Confirmada</span>
+                      <span className="status-tag">
+                        {SOURCE_LABELS[appointment.source] ?? appointment.source}
                       </span>
-                    )}
+                      {isPast && (
+                        <span className={STATUS_BADGES[appointment.attendance]}>
+                          {ATTENDANCE_LABELS[appointment.attendance]}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
-                  <p className="min-w-0 break-words text-sm text-paper/60">
-                    {appointment.customerName} · {appointment.customerPhone}
-                  </p>
-
-                  <div className="flex flex-wrap gap-2 text-sm">
+                  <div className="appointment-actions">
                     <button
                       type="button"
                       onClick={() => {
                         setEditing(appointment);
                         setFormMode("edit");
                       }}
-                      className="min-h-[40px] touch-manipulation rounded-full border border-white/20 px-4 py-1.5 text-paper/80 transition-colors hover:bg-white/10 hover:text-paper"
+                      className="btn btn-outline min-h-[40px] px-3 py-1.5"
                     >
-                      Modificar
+                      <Pencil size={15} /> Modificar
                     </button>
                     <button
                       type="button"
@@ -376,13 +410,13 @@ export function Agenda({ idToken, onSignOut }: Props) {
                           );
                         }
                       }}
-                      className="min-h-[40px] touch-manipulation rounded-full border border-red-400/40 px-4 py-1.5 text-red-300 transition-colors hover:bg-red-500/15"
+                      className="btn btn-outline min-h-[40px] border-destructive/40 px-3 py-1.5 text-destructive hover:bg-destructive/10"
                     >
-                      Cancelar
+                      <Trash size={15} /> Cancelar
                     </button>
 
                     {isPast && (
-                      <span className="flex items-center gap-2 text-xs text-paper/50">
+                      <div className="flex w-full flex-wrap items-center gap-2 pt-1 text-xs text-muted">
                         Asistencia:
                         <button
                           type="button"
@@ -395,8 +429,8 @@ export function Agenda({ idToken, onSignOut }: Props) {
                           }
                           className={`min-h-[32px] touch-manipulation rounded-full px-3 py-1 transition-colors ${
                             appointment.attendance === "attended"
-                              ? "bg-sky-400 font-medium text-ink"
-                              : "border border-white/20 text-paper/70 hover:bg-white/10 hover:text-paper"
+                              ? "status-tag-attended font-medium"
+                              : "border border-border text-ink hover:bg-secondary"
                           }`}
                         >
                           Asistió
@@ -412,13 +446,13 @@ export function Agenda({ idToken, onSignOut }: Props) {
                           }
                           className={`min-h-[32px] touch-manipulation rounded-full px-3 py-1 transition-colors ${
                             appointment.attendance === "no_show"
-                              ? "bg-red-400 font-medium text-ink"
-                              : "border border-white/20 text-paper/70 hover:bg-white/10 hover:text-paper"
+                              ? "status-tag-no_show font-medium"
+                              : "border border-border text-ink hover:bg-secondary"
                           }`}
                         >
                           No asistió
                         </button>
-                      </span>
+                      </div>
                     )}
                   </div>
                 </li>
@@ -430,9 +464,9 @@ export function Agenda({ idToken, onSignOut }: Props) {
 
       {/* --------------------------------------------------------- pendientes */}
       {pastAppointments.length > 0 && (
-        <section className="rounded-2xl border border-gold/20 bg-ink-raise p-4 text-sm">
-          <h2 className="font-medium text-paper">Asistencia de este día</h2>
-          <p className="mt-1 text-paper/60">
+        <section className="agenda-card mt-4 p-5 text-sm">
+          <h2 className="font-medium text-ink">Asistencia de este día</h2>
+          <p className="mt-1 text-muted">
             {pastAppointments.length} cita
             {pastAppointments.length > 1 ? "s" : ""} terminada
             {pastAppointments.length > 1 ? "s" : ""}, {pendingAttendance.length} sin
@@ -440,6 +474,11 @@ export function Agenda({ idToken, onSignOut }: Props) {
           </p>
         </section>
       )}
+
+      <p className="dashboard-policy">
+        Margen entre citas: 10 min. Cambios y cancelaciones con 12 h de
+        antelación; fuera de plazo requieren revisión de la dueña.
+      </p>
     </div>
   );
 }

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Wordmark } from "@/components/brand/Wordmark";
+import { ArrowLeft, ArrowUpRight, CalendarDays, LogOut } from "@/components/icons";
 import { Agenda } from "@/components/panel/Agenda";
 import { LoginForm } from "@/components/panel/LoginForm";
 import { getCurrentIdToken, isAuthConfigured, signOut } from "@/lib/auth";
@@ -40,56 +42,124 @@ export default function PanelPage() {
     setState({ phase: "login" });
   }
 
-  return (
-    <main
-      id="contenido"
-      className="mx-auto flex min-h-screen w-full max-w-3xl flex-col px-4 py-6"
-    >
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-gold/20 pb-4">
-        <Link
-          href="/"
-          className="touch-manipulation text-sm text-paper/60 transition-colors hover:text-paper"
-        >
-          ← Volver al inicio
+  if (state.phase === "checking") {
+    return (
+      <main id="contenido" className="access-gate">
+        <h1 className="sr-only">Panel privado</h1>
+        <p role="status">Comprobando sesión…</p>
+      </main>
+    );
+  }
+
+  if (state.phase === "unconfigured") {
+    return (
+      <main id="contenido" className="access-gate">
+        <CalendarDays size={32} strokeWidth={1.2} />
+        <h1>Configuración pendiente</h1>
+        <p>
+          Faltan las variables públicas de Cognito en el entorno. Copia{" "}
+          <code className="rounded bg-secondary px-1 font-mono text-[0.9em]">
+            .env.example
+          </code>{" "}
+          a{" "}
+          <code className="rounded bg-secondary px-1 font-mono text-[0.9em]">
+            .env.local
+          </code>{" "}
+          y rellena{" "}
+          <code className="rounded bg-secondary px-1 font-mono text-[0.9em]">
+            NEXT_PUBLIC_COGNITO_USER_POOL_ID
+          </code>{" "}
+          y{" "}
+          <code className="rounded bg-secondary px-1 font-mono text-[0.9em]">
+            NEXT_PUBLIC_COGNITO_CLIENT_ID
+          </code>{" "}
+          (ver{" "}
+          <code className="rounded bg-secondary px-1 font-mono text-[0.9em]">
+            docs/deploy.md
+          </code>
+          ).
+        </p>
+        <Link href="/" className="text-link">
+          Volver al estudio <ArrowUpRight size={16} />
         </Link>
-        <span className="font-serif text-sm italic text-gold-light">
-          Panel privado
-        </span>
-      </header>
+      </main>
+    );
+  }
 
-      {state.phase === "checking" && (
-        <>
-          <h1 className="sr-only">Panel privado</h1>
-          <p
-            role="status"
-            className="mt-16 text-center font-mono text-sm text-paper/50"
-          >
-            Comprobando sesión…
-          </p>
-        </>
-      )}
-
-      {state.phase === "unconfigured" && (
-        <section className="mt-10 rounded-2xl border border-amber-400/40 bg-amber-500/10 p-6 text-sm text-amber-100">
-          <h1 className="font-display text-3xl text-paper">
-            Configuración pendiente
+  if (state.phase === "login") {
+    return (
+      <main id="contenido" className="access-page">
+        <div className="access-intro">
+          <Link href="/" aria-label="Destellos Nails — inicio">
+            <Wordmark />
+          </Link>
+          <span className="eyebrow">Tu estudio, en orden</span>
+          <h1>
+            Más tiempo para
+            <br />
+            <em>hacer brillar.</em>
           </h1>
-          <p className="mt-3 leading-relaxed">
-            Faltan las variables públicas de Cognito en el entorno. Copia
-            <code className="mx-1 rounded bg-white/10 px-1 font-mono text-[0.85em]">.env.example</code> a
-            <code className="mx-1 rounded bg-white/10 px-1 font-mono text-[0.85em]">.env.local</code> y
-            rellena <code className="mx-1 rounded bg-white/10 px-1 font-mono text-[0.85em]">NEXT_PUBLIC_COGNITO_USER_POOL_ID</code>{" "}
-            y <code className="mx-1 rounded bg-white/10 px-1 font-mono text-[0.85em]">NEXT_PUBLIC_COGNITO_CLIENT_ID</code> (ver{" "}
-            <code className="mx-1 rounded bg-white/10 px-1 font-mono text-[0.85em]">docs/deploy.md</code>).
+          <p>
+            Tu agenda, tus clientas y cada pequeño detalle.
+            <br />
+            Todo en un mismo lugar.
           </p>
-        </section>
-      )}
+          <span className="access-credit">DESTELLOS NAILS · IMPULSADO POR NAILA</span>
+        </div>
 
-      {state.phase === "login" && <LoginForm onSuccess={(idToken) => setState({ phase: "ready", idToken })} />}
+        <div className="access-form-wrap">
+          <Link href="/" className="back-link">
+            <ArrowLeft size={16} /> Volver al estudio
+          </Link>
+          <LoginForm
+            onSuccess={(idToken) => setState({ phase: "ready", idToken })}
+          />
+        </div>
+      </main>
+    );
+  }
 
-      {state.phase === "ready" && (
-        <Agenda idToken={state.idToken} onSignOut={handleSignOut} />
-      )}
-    </main>
+  return (
+    <div id="contenido" className="dashboard">
+      <aside className="dashboard-sidebar">
+        <Link href="/" aria-label="Destellos Nails — inicio">
+          <Wordmark small />
+        </Link>
+        <span className="eyebrow">Mi estudio</span>
+        <p className="sidebar-active">
+          <CalendarDays /> Agenda y reservas
+        </p>
+        <div className="sidebar-bottom">
+          <span className="owner-avatar" aria-hidden="true">
+            D
+          </span>
+          <div>
+            Dueña del estudio
+            <small translate="no">
+              Destellos Nails
+            </small>
+          </div>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            aria-label="Cerrar sesión"
+            className="ml-auto flex min-h-[44px] min-w-[44px] items-center justify-center text-dark-muted transition-colors hover:text-on-dark"
+          >
+            <LogOut size={17} />
+          </button>
+        </div>
+      </aside>
+
+      <div className="dashboard-main">
+        <header className="dashboard-top">
+          <span>DESTELLOS NAILS / MI AGENDA</span>
+          <Link href="/" className="inline-flex min-h-[44px] items-center gap-2 hover:text-gold-dark">
+            Ver el estudio <ArrowUpRight size={15} />
+          </Link>
+        </header>
+
+        <Agenda idToken={state.idToken} />
+      </div>
+    </div>
   );
 }

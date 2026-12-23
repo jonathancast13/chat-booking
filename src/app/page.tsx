@@ -1,8 +1,21 @@
-import Link from "next/link";
 import Image from "next/image";
+import Link from "next/link";
+import { NailArc } from "@/components/brand/NailArc";
 import { Sparkle } from "@/components/brand/Sparkle";
 import { Wordmark } from "@/components/brand/Wordmark";
-import { CATALOG_FALLBACK, getCatalogImage } from "@/shared/config/catalog";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  Clock,
+  Heart,
+  MapPin,
+  MessageCircle,
+  Phone,
+  ShieldCheck,
+} from "@/components/icons";
+import { SiteHeader } from "@/components/landing/SiteHeader";
+import { getCatalogImage } from "@/shared/config/catalog";
 import {
   APPOINTMENT_MARGIN_MINUTES,
   CANCEL_MIN_LEAD_HOURS,
@@ -27,16 +40,15 @@ const DAY_LABELS: Record<Weekday, string> = {
 const DAY_ORDER: Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 function formatHours(): Array<{ day: string; hours: string }> {
-  // Une días consecutivos con el mismo horario (lun–vie 10:00–19:00).
+  // Une días consecutivos con el mismo horario (lun a vie 10:00–19:00).
   const rows: Array<{ day: string; hours: string }> = [];
   for (const day of DAY_ORDER) {
     const h = OPENING_HOURS[day];
     const hours = h ? `${h.open}–${h.close}` : "Cerrado";
     const last = rows[rows.length - 1];
     if (last && last.hours === hours) {
-      // Tramo continuo: "Lunes a Viernes" (primer y último día del tramo).
       const firstDay = last.day.split(" a ")[0];
-      last.day = `${firstDay} a ${DAY_LABELS[day]}`;
+      last.day = `${firstDay} a ${DAY_LABELS[day].toLowerCase()}`;
     } else {
       rows.push({ day: DAY_LABELS[day], hours });
     }
@@ -44,218 +56,297 @@ function formatHours(): Array<{ day: string; hours: string }> {
   return rows;
 }
 
-/** Título de sección: display + hairline. */
-function SectionHeading({
-  id,
-  children,
-}: {
-  id: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-baseline gap-4">
-      <h2
-        id={id}
-        className="scroll-mt-8 font-display text-3xl text-paper sm:text-4xl"
-      >
-        {children}
-      </h2>
-      <span aria-hidden="true" className="h-px flex-1 bg-gold/25" />
-    </div>
-  );
+/** Dirección en dos líneas (calle y ciudad) desde `SALON_ADDRESS`. */
+function addressLines(): { street: string; city: string } {
+  const [street = SALON_ADDRESS, city = ""] = SALON_ADDRESS.split(", ");
+  return { street, city };
 }
 
+/**
+ * Landing pública: hero, catálogo de servicios, experiencia, banner de
+ * reserva y visita. Todo el contenido visible sale de `src/shared/config`
+ * (config ficticia de piloto, marcada en código) y del catálogo de fotos
+ * reales en `public/images/catalog/`. Los CTA llevan al chat de reservas.
+ */
 export default function HomePage() {
   const baseServices = SERVICES.filter((s) => s.kind === "base");
-  const addons = SERVICES.filter((s) => s.kind === "addon");
+  const addon = SERVICES.find((s) => s.kind === "addon");
+  const hero = getCatalogImage("manicura-basica");
+  const care = getCatalogImage("retirada-esmalte-semipermanente");
+  const address = addressLines();
+  const city = address.city || "Madrid";
 
   return (
-    <main id="contenido" className="flex-1">
-      {/* El flag IS_FICTITIOUS_DEV_CONFIG sigue en `true` en
-          src/shared/config/salon.ts (la config es ficticia); solo se decidió
-          no anunciarlo en pantalla en la landing pública. */}
+    <>
+      <SiteHeader />
 
-      <header className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 pt-7 pb-5">
-        <Link
-          href="/"
-          aria-label="Destellos Nails — inicio"
-          className="rounded-sm transition-opacity hover:opacity-80"
-        >
-          <Wordmark />
-        </Link>
-        <nav aria-label="Principal" className="text-sm">
-          <Link
-            href="/panel"
-            className="hidden touch-manipulation rounded-full border border-gold/40 px-4 py-2.5 text-paper/80 transition-colors hover:border-gold hover:text-paper sm:inline-flex"
-          >
-            Panel privado
-          </Link>
-        </nav>
-      </header>
+      <main id="contenido">
+        {/* El flag IS_FICTITIOUS_DEV_CONFIG sigue en `true` en
+            src/shared/config/salon.ts (la config es ficticia); solo se
+            decidió no anunciarlo en pantalla en la landing pública. */}
 
-      {/* ---------------------------------------------------------------- hero */}
-      <section className="relative mx-auto grid max-w-5xl items-center gap-12 px-5 pt-4 pb-20 sm:pt-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
-        <div className="relative text-center lg:text-left">
-          <p className="font-serif text-xl italic text-gold-light sm:text-2xl">
-            Manicura · Semipermanente · Nail art
-          </p>
-          <h1 className="mt-4 font-display text-[3.4rem] leading-[1.02] text-paper sm:text-7xl">
-            Tus uñas, a tu hora
-          </h1>
-          <p className="mx-auto mt-5 max-w-xl text-pretty leading-relaxed text-paper/70 lg:mx-0">
-            Habla con nuestro asistente en cualquier momento para resolver dudas
-            o solicitar tu cita. Disponible 24/7: te confirmamos solo cuando la
-            cita queda guardada.
-          </p>
-          <div className="mt-9 flex flex-col items-center gap-3 sm:flex-row sm:justify-center lg:justify-start">
-            <Link
-              href="/chat"
-              className="min-h-[48px] w-full touch-manipulation rounded-full bg-gold px-7 py-3.5 font-medium text-ink transition-colors hover:bg-gold-light sm:w-auto"
-            >
-              Abrir chat de reservas
+        {/* ---------------------------------------------------------------- hero */}
+        <section className="hero">
+          <div className="hero-copy">
+            <span className="eyebrow">
+              <span className="short-line" aria-hidden="true" /> Belleza en cada
+              detalle
+            </span>
+            <h1>
+              Atención que
+              <br />
+              se siente.
+              <br />
+              <em>
+                Detalles que
+                <br />
+                se notan.
+              </em>
+            </h1>
+            <p>
+              Mucho más que una manicura. Un momento para ti, donde el cuidado
+              y la belleza se encuentran.
+            </p>
+            <Link href="/chat" className="btn btn-gold">
+              Reservar mi momento <ArrowUpRight size={18} />
             </Link>
-            <a
-              href={`tel:${SALON_PHONE.replace(/\s/g, "")}`}
-              className="min-h-[48px] w-full touch-manipulation rounded-full border border-paper/30 px-7 py-3.5 text-paper transition-colors hover:border-gold hover:text-gold-light sm:w-auto"
-            >
-              Llamar al salón
-            </a>
+            <div className="hero-note">
+              <span className="small-star" aria-hidden="true">
+                ✧
+              </span>
+              Tus manos, nuestra inspiración.
+            </div>
           </div>
-        </div>
 
-        {/* Foto del hero con la forma de arco de uña de la marca. */}
-        <div className="relative mx-auto w-full max-w-[340px] lg:max-w-none">
-          <div className="relative aspect-[4/5] overflow-hidden rounded-t-full border border-gold/40">
+          <div className="hero-photo">
             <Image
-              src={CATALOG_FALLBACK.src}
-              alt={CATALOG_FALLBACK.alt}
+              src={hero.src}
+              alt={hero.alt}
               fill
-              priority
-              sizes="(max-width: 1024px) 90vw, 40vw"
+              loading="eager"
+              fetchPriority="high"
+              sizes="(max-width: 640px) 92vw, (max-width: 900px) 88vw, 46vw"
               className="object-cover"
             />
+            <div className="photo-caption">
+              <span>EL ARTE DE CUIDARTE</span>
+              <Sparkle size={20} />
+            </div>
+            <div className="image-index">01 — DESTELLOS</div>
           </div>
-          <Sparkle
-            size={22}
-            className="absolute -top-2 -right-3 text-gold"
-          />
-          <Sparkle
-            size={14}
-            className="absolute -bottom-1 -left-4 text-gold-light"
-          />
-        </div>
-      </section>
 
-      {/* ------------------------------------------------------------ servicios */}
-      <section
-        aria-labelledby="servicios-titulo"
-        className="mx-auto max-w-5xl px-5 py-12"
-      >
-        <SectionHeading id="servicios-titulo">Servicios</SectionHeading>
-        <ul className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {baseServices.map((s) => {
-            const image = getCatalogImage(s.id);
-            return (
-              <li
-                key={s.id}
-                className="overflow-hidden rounded-t-full border border-gold/25 bg-ink-raise transition-colors hover:border-gold/60"
-              >
-                <div className="relative aspect-[4/5] w-full bg-paper/5">
-                  <Image
-                    src={image.src}
-                    alt={image.alt}
-                    fill
-                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                    loading="lazy"
-                    className="object-cover"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-3 px-5 py-4">
-                  <span className="font-serif text-lg text-paper">{s.name}</span>
-                  <span className="shrink-0 font-mono text-xs whitespace-nowrap tabular-nums text-gold">
-                    {s.durationMinutes} min
-                  </span>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        {addons.length > 0 && (
-          <p className="mt-4 font-mono text-xs text-paper/50">
-            Complemento:{" "}
-            {addons.map((a) => `${a.name} (+${a.durationMinutes} min)`).join(", ")}.
+          <p className="hero-vertical" aria-hidden="true">
+            Un espacio para ti. Un estilo muy tuyo.
           </p>
-        )}
-      </section>
+        </section>
 
-      {/* -------------------------------------------------------------- horario */}
-      <section
-        aria-labelledby="horario-titulo"
-        className="mx-auto max-w-5xl px-5 py-12"
-      >
-        <SectionHeading id="horario-titulo">Horario</SectionHeading>
-        <div className="mt-7 grid gap-8 sm:grid-cols-2">
-          <table className="w-full text-sm">
-            <caption className="sr-only">Horario de apertura del salón</caption>
-            <thead>
-              <tr className="border-b border-gold/30 text-left font-mono text-[0.7rem] tracking-[0.2em] text-gold uppercase">
-                <th scope="col" className="pb-2 font-normal">
-                  Día
-                </th>
-                <th scope="col" className="pb-2 text-right font-normal">
-                  Horario
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {formatHours().map((row) => (
-                <tr key={row.day} className="border-b border-white/10">
-                  <td className="py-2.5 text-paper/80">{row.day}</td>
-                  <td className="py-2.5 text-right whitespace-nowrap font-mono tabular-nums text-paper/60">
-                    {row.hours}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="max-w-xl text-sm leading-relaxed text-paper/60">
-            Entre citas dejamos {APPOINTMENT_MARGIN_MINUTES} minutos de margen.
-            Cambios y cancelaciones: solicítalos con al menos{" "}
-            {CANCEL_MIN_LEAD_HOURS} horas de antelación; después quedan sujetas a
-            la dueña.
-          </p>
+        {/* ---------------------------------------------------------- valores */}
+        <div className="values-strip">
+          <span>
+            <ShieldCheck /> Cuidado profesional
+          </span>
+          <span>
+            <Heart /> Atención personalizada
+          </span>
+          <span>
+            <Sparkle size={19} /> Detalles que enamoran
+          </span>
+          <span>
+            <Clock /> Tu tiempo importa
+          </span>
         </div>
-      </section>
 
-      {/* ------------------------------------------------------------- contacto */}
-      <section
-        aria-labelledby="contacto-titulo"
-        className="mx-auto max-w-5xl px-5 py-12"
-      >
-        <SectionHeading id="contacto-titulo">Contacto</SectionHeading>
-        <p className="mt-6 font-serif text-2xl text-paper">{SALON_ADDRESS}</p>
-        <a
-          href={`tel:${SALON_PHONE.replace(/\s/g, "")}`}
-          className="mt-2 inline-block font-mono text-sm text-gold transition-colors hover:text-gold-light"
+        {/* --------------------------------------------------------- servicios */}
+        <section
+          id="servicios"
+          aria-labelledby="servicios-titulo"
+          className="services-section section-wrap"
         >
-          {SALON_PHONE}
-        </a>
-      </section>
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow">Nuestros servicios</span>
+              <h2 id="servicios-titulo">
+                Pequeños rituales.
+                <br />
+                <em>Grandes destellos.</em>
+              </h2>
+            </div>
+            <p>
+              Encuentra el cuidado que tus manos merecen.
+              <br />
+              Nosotras nos encargamos de cada detalle.
+            </p>
+          </div>
 
-      {/* --------------------------------------------------------------- footer */}
-      <footer className="border-t border-gold/20">
-        <div className="mx-auto flex max-w-5xl flex-col items-center gap-4 px-5 py-9 text-center">
-          <Sparkle size={16} className="text-gold" />
-          <p className="font-mono text-[0.7rem] tracking-[0.2em] text-paper/50 uppercase">
-            <span translate="no">{SALON_NAME}</span>
-          </p>
-          <nav aria-label="Pie de página" className="text-xs text-paper/60">
-            <Link href="/panel" className="transition-colors hover:text-gold-light">
-              Panel privado
+          <div className="service-catalog">
+            {baseServices.map((service, index) => (
+              <Link
+                key={service.id}
+                href="/chat"
+                className="service-row"
+                aria-label={`${service.name}, ${service.durationMinutes} minutos — reservar en el chat`}
+              >
+                <span className="service-number">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <div>
+                  <h3>{service.name}</h3>
+                  <p>{service.description}</p>
+                </div>
+                <span className="service-duration">
+                  <Clock size={13} /> {service.durationMinutes} min
+                </span>
+                <ArrowUpRight size={22} strokeWidth={1.2} className="service-arrow" />
+              </Link>
+            ))}
+          </div>
+
+          {addon && (
+            <div className="art-note">
+              <Sparkle size={18} />
+              <p>
+                Un toque muy tuyo. <strong>Añade {addon.name.toLowerCase()}</strong> a
+                tu servicio.
+              </p>
+              <span>+{addon.durationMinutes} min</span>
+            </div>
+          )}
+        </section>
+
+        {/* -------------------------------------------------------- experiencia */}
+        <section
+          id="experiencia"
+          aria-labelledby="experiencia-titulo"
+          className="experience-section section-wrap"
+        >
+          <div className="experience-image">
+            <Image
+              src={care.src}
+              alt={care.alt}
+              fill
+              loading="lazy"
+              sizes="(max-width: 640px) 92vw, (max-width: 900px) 44vw, 40vw"
+              className="object-cover"
+            />
+            <span className="image-label">Hecho con calma. Hecho con cariño.</span>
+          </div>
+
+          <div className="experience-copy">
+            <span className="eyebrow">La experiencia Destellos</span>
+            <h2 id="experiencia-titulo">
+              No solo cuidamos
+              <br />
+              tus uñas.
+              <br />
+              <em>Cuidamos de ti.</em>
+            </h2>
+            <p>
+              Creemos en la belleza que empieza por sentirse bien. Por eso, cada
+              visita es una pausa: un espacio tranquilo, manos expertas y toda
+              nuestra atención.
+            </p>
+            <ul>
+              <li>
+                <Check /> Escuchamos tu estilo y lo hacemos nuestro.
+              </li>
+              <li>
+                <Check /> Técnica profesional y cuidado en cada paso.
+              </li>
+              <li>
+                <Check /> Sin prisas. Con el tiempo que mereces.
+              </li>
+            </ul>
+            <Link href="/chat" className="text-link">
+              Descubre tu próximo momento <ArrowUpRight size={18} />
             </Link>
-          </nav>
+          </div>
+        </section>
+
+        {/* ------------------------------------------------------------- banner */}
+        <section className="reservation-banner">
+          <NailArc className="banner-watermark" />
+          <span className="eyebrow">Tu próxima pausa empieza aquí</span>
+          <h2>
+            Haz espacio para <em>ti.</em>
+          </h2>
+          <p>Elige tu servicio. Encuentra tu horario. Déjate cuidar.</p>
+          <Link href="/chat" className="btn btn-gold">
+            Reservar cita con Naila <ArrowRight size={17} />
+          </Link>
+          <small>
+            <MessageCircle size={13} /> Reserva aquí mismo, con nuestro asistente.
+          </small>
+        </section>
+
+        {/* -------------------------------------------------------------- visita */}
+        <section id="visitanos" className="visit-section section-wrap">
+          <div>
+            <span className="eyebrow">Te esperamos</span>
+            <h2>
+              Tu rincón de belleza,
+              <br />
+              <em>en {city}.</em>
+            </h2>
+          </div>
+
+          <div className="visit-detail">
+            <MapPin size={20} />
+            <h3>Encuéntranos</h3>
+            <p>
+              {address.street}
+              <br />
+              {address.city}
+            </p>
+            <a href={`tel:${SALON_PHONE.replace(/\s/g, "")}`}>
+              <Phone size={14} /> {SALON_PHONE}
+            </a>
+          </div>
+
+          <div className="visit-detail">
+            <Clock size={20} />
+            <h3>Con tiempo para ti</h3>
+            {formatHours().map((row) => (
+              <p key={row.day}>
+                {row.day} <span>{row.hours}</span>
+              </p>
+            ))}
+            <small>
+              {APPOINTMENT_MARGIN_MINUTES} minutos de cuidado entre citas.
+            </small>
+          </div>
+        </section>
+      </main>
+
+      {/* ------------------------------------------------------------------ pie */}
+      <footer className="site-footer">
+        <div className="footer-top">
+          <Link href="/" aria-label="Destellos Nails — inicio">
+            <Wordmark />
+          </Link>
+          <p>La belleza está en los detalles.</p>
+          <Link href="/panel" className="footer-link">
+            Acceso privado <ArrowUpRight size={14} />
+          </Link>
         </div>
+        <div className="footer-bottom">
+          <span>
+            © 2026{" "}
+            <span translate="no">{SALON_NAME}</span> · Todos los detalles
+            importan.
+          </span>
+          <span>Reservas con Naila, tu asistente.</span>
+        </div>
+        <p className="policy-note">
+          Cambios y cancelaciones con {CANCEL_MIN_LEAD_HOURS} horas de
+          antelación. Fuera de ese plazo, requieren revisión de la dueña.
+        </p>
       </footer>
-    </main>
+
+      <Link href="/chat" className="chat-launcher">
+        <Sparkle size={20} />
+        <span>¿Tu próxima cita?</span>
+        <span className="launcher-dot" aria-hidden="true" />
+      </Link>
+    </>
   );
 }

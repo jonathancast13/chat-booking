@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowLeft, ArrowRight } from "@/components/icons";
 import {
   dayLabel,
   monthTitle,
@@ -42,27 +43,25 @@ export function CalendarMonth({
   return (
     <section
       aria-label="Calendario de citas"
-      className="rounded-2xl border border-gold/25 bg-ink-raise p-3 sm:p-4"
+      className="agenda-card mt-4 p-4 sm:p-5"
     >
       <header className="mb-3 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => onChangeMonth(shiftMonth(month, -1))}
           aria-label="Mes anterior"
-          className="flex min-h-[40px] min-w-[40px] touch-manipulation items-center justify-center rounded-xl text-paper/70 transition-colors hover:bg-white/10 hover:text-paper"
+          className="flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center rounded-md text-muted transition-colors hover:bg-secondary hover:text-ink"
         >
-          ←
+          <ArrowLeft size={18} />
         </button>
 
-        <h2 className="font-display text-xl text-paper sm:text-2xl">
-          {monthTitle(month)}
-        </h2>
+        <h2 className="font-display text-2xl text-ink">{monthTitle(month)}</h2>
 
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={onToday}
-            className="min-h-[40px] touch-manipulation rounded-full border border-gold/40 px-3 text-xs text-paper/80 transition-colors hover:border-gold hover:text-paper"
+            className="min-h-[44px] touch-manipulation rounded-full border border-border px-4 text-xs text-ink transition-colors hover:border-gold hover:bg-secondary"
           >
             Hoy
           </button>
@@ -70,16 +69,16 @@ export function CalendarMonth({
             type="button"
             onClick={() => onChangeMonth(shiftMonth(month, 1))}
             aria-label="Mes siguiente"
-            className="flex min-h-[40px] min-w-[40px] touch-manipulation items-center justify-center rounded-xl text-paper/70 transition-colors hover:bg-white/10 hover:text-paper"
+            className="flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center rounded-md text-muted transition-colors hover:bg-secondary hover:text-ink"
           >
-            →
+            <ArrowRight size={18} />
           </button>
         </div>
       </header>
 
       <div
         aria-hidden="true"
-        className="grid grid-cols-7 gap-1 text-center font-mono text-[0.6rem] tracking-wide text-paper/40 uppercase"
+        className="grid grid-cols-7 gap-1 text-center font-mono text-[0.65rem] tracking-wide text-muted uppercase"
       >
         {WEEK_ORDER.map((day) => (
           <span key={day}>{WEEKDAY_SHORT[day]}</span>
@@ -104,14 +103,14 @@ export function CalendarMonth({
               onClick={() => onSelectDate(day.date)}
               aria-pressed={selected}
               aria-label={description}
-              className={`relative flex min-h-[52px] touch-manipulation flex-col items-center justify-center gap-0.5 rounded-xl border transition-colors ${
+              className={`relative flex min-h-[52px] touch-manipulation flex-col items-center justify-center gap-0.5 rounded-md border transition-colors ${
                 selected
-                  ? "border-gold bg-gold text-ink"
+                  ? "border-ink bg-ink text-on-dark"
                   : day.isToday
-                    ? "border-gold/60 text-paper hover:bg-white/5"
+                    ? "border-gold text-ink hover:bg-secondary"
                     : day.inMonth
-                      ? "border-transparent text-paper/80 hover:bg-white/5"
-                      : "border-transparent text-paper/25 hover:bg-white/5"
+                      ? "border-transparent text-ink hover:bg-secondary"
+                      : "border-transparent text-ink/30 hover:bg-secondary"
               }`}
             >
               <span className="font-mono text-sm tabular-nums">
@@ -121,7 +120,7 @@ export function CalendarMonth({
               {day.count > 0 && (
                 <span
                   className={`flex items-center gap-1 font-mono text-[0.6rem] tabular-nums ${
-                    selected ? "text-ink/80" : "text-gold"
+                    selected ? "text-on-dark/80" : "text-gold-dark"
                   }`}
                 >
                   <span
@@ -136,7 +135,7 @@ export function CalendarMonth({
                 <span
                   aria-hidden="true"
                   className={`absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full ${
-                    selected ? "bg-ink" : "bg-amber-400"
+                    selected ? "bg-gold" : "bg-amber-500"
                   }`}
                 />
               )}
@@ -145,12 +144,12 @@ export function CalendarMonth({
         })}
       </div>
 
-      <p className="mt-3 font-mono text-[0.6rem] tracking-wide text-paper/40">
-        <span aria-hidden="true" className="text-gold">
+      <p className="mt-3 font-mono text-[0.65rem] tracking-wide text-muted">
+        <span aria-hidden="true" className="text-gold-dark">
           ●
         </span>{" "}
         citas confirmadas ·{" "}
-        <span aria-hidden="true" className="text-amber-400">
+        <span aria-hidden="true" className="text-amber-600">
           ●
         </span>{" "}
         asistencia pendiente

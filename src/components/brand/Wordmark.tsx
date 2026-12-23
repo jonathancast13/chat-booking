@@ -1,20 +1,22 @@
+import { Sparkle } from "./Sparkle";
+
 /**
- * Palabra de marca: «Destellos» en display fino + «NAILS» en mono
- * espaciado (eco de la lámina de identidad).
+ * Palabra de marca del diseño «Atención que se siente»: destello de la casa
+ * + «destellos» en editorial y «NAILS STUDIO» espaciado en sans.
  */
-export function Wordmark({ className = "" }: { className?: string }) {
+export function Wordmark({
+  small = false,
+  className = "",
+}: {
+  small?: boolean;
+  className?: string;
+}) {
   return (
-    <span
-      translate="no"
-      className={`inline-flex flex-col leading-none ${className}`}
-    >
-      {/* Escala: ~56 % del h1 en móvil y ~58 % en escritorio, para que el
-          logo crezca sin competir con «Tus uñas, a tu hora». */}
-      <span className="font-display text-[1.9rem] tracking-wide text-paper sm:text-[2.6rem]">
-        Destellos
-      </span>
-      <span className="mt-2 font-mono text-[0.62rem] tracking-[0.5em] text-gold">
-        NAILS
+    <span translate="no" className={`brand ${small ? "brand-small" : ""} ${className}`}>
+      <Sparkle size={small ? 28 : 35} className="brand-icon" />
+      <span>
+        <span className="brand-name">destellos</span>
+        <span className="brand-sub">Nails Studio</span>
       </span>
     </span>
   );
