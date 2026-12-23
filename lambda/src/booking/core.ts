@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { resolveDuration } from "@/domain/booking";
 import { filterFreeStarts } from "@/domain/availability";
-import { generateStartCandidates, validateStart } from "@/domain/schedule";
+import {
+  addDaysToDateKey,
+  generateStartCandidates,
+  validateStart,
+} from "@/domain/schedule";
+import { localDateKey } from "@/domain/timezone";
+import { SALON_TIMEZONE } from "@/shared/config/salon";
 import type { Appointment, AvailabilitySlot } from "@/shared/types";
 import { normalizePhone } from "@/shared/phone";
 import * as repo from "../repository/db";
@@ -154,6 +160,74 @@ export async function getAvailabilityCore(params: {
     return fail(
       "storage_error",
       "No se pudo comprobar la disponibilidad. Inténtalo de nuevo.",
+    );
+  }
+}
+
+// ----------------------------------------------------- buscar citas por teléfono
+
+/** Resumen de una cita futura para que el cliente la elija (sin datos de más). */
+export interface UpcomingAppointmentSummary {
+  appointmentId: string;
+  /** Fecha local YYYY-MM-DD en la zona del salón. */
+  date: string;
+  /** Hora local "HH:MM" en la zona del salón. */
+  time: string;
+  startAt: string;
+  serviceId: string;
+  durationMinutes: number;
+  /** true = quedan menos de 12 h: los cambios los aprueba la dueña. */
+  withinLeadTime: boolean;
+}
+
+function timeLabelOf(iso: string): string {
+  return new Intl.DateTimeFormat("es-ES", {
+    timeZone: SALON_TIMEZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(iso));
+}
+
+/**
+ * Localiza las citas futuras de un teléfono (solo lectura): las que usa el
+ * asistente para cancelar o modificar. Solo citas confirmadas y por venir;
+ * marca las que quedan dentro de la política de 12 h. Nunca se registran
+ * datos personales en logs.
+ */
+export async function findUpcomingByPhoneCore(params: {
+  customerPhone: string;
+  /** Instante "ahora" inyectable para tests; por defecto, el reloj real. */
+  nowMs?: number;
+}): Promise<BookingOutcome<{ appointments: UpcomingAppointmentSummary[] }>> {
+  const now = params.nowMs ?? Date.now();
+  const phone = normalizePhone(params.customerPhone);
+  const from = localDateKey(new Date(now), SALON_TIMEZONE);
+  const to = addDaysToDateKey(from, 60);
+  try {
+    const all = await repo.listAppointments(from, to);
+    const appointments = all
+      .filter(
+        (a) =>
+          a.status === "confirmed" &&
+          a.customerPhone === phone &&
+          Date.parse(a.startAt) > now,
+      )
+      .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt))
+      .map((a) => ({
+        appointmentId: a.id,
+        date: localDateKey(new Date(a.startAt), SALON_TIMEZONE),
+        time: timeLabelOf(a.startAt),
+        startAt: a.startAt,
+        serviceId: a.serviceId,
+        durationMinutes: a.durationMinutes,
+        withinLeadTime: Date.parse(a.startAt) - now < CANCEL_LEAD_MS,
+      }));
+    return { ok: true, value: { appointments } };
+  } catch {
+    // Sin comprobación fiable no se ofrece ninguna cita.
+    return fail(
+      "storage_error",
+      "No se pudo consultar las citas. Inténtalo de nuevo.",
     );
   }
 }

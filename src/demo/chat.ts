@@ -1,10 +1,18 @@
 import { randomUUID } from "node:crypto";
+import {
+  dayQuickReplies,
+  followUpQuickReplies,
+  pickQuickReplies,
+  serviceQuickReplies,
+  slotQuickReplies,
+  STARTER_QUICK_REPLIES,
+} from "@/domain/chat-options";
 import { addDaysToDateKey, SALON_SCHEDULE } from "@/domain/schedule";
 import { isoWithOffset, localDateKey, zonedToUtc } from "@/domain/timezone";
 import { SERVICES, type SalonService } from "@/shared/config/salon";
 import { customerNameSchema, localDateSchema, phoneSchema } from "@/shared/schemas";
 import { normalizePhone } from "@/shared/phone";
-import type { Appointment, AvailabilitySlot, ChatMessage } from "@/shared/types";
+import type { Appointment, AvailabilitySlot, ChatMessage, ChatQuickReply } from "@/shared/types";
 import * as store from "./store";
 
 /**
@@ -15,7 +23,14 @@ import * as store from "./store";
  * reservar, cancelar, cambiar) y guía un flujo de reserva por pasos.
  * Aplica las mismas reglas que el chat real: solo se confirma lo que quedó
  * guardado en el store y nunca se promete un hueco sin comprobarlo.
+ * Las opciones rápidas (botones) son las mismas que en el chat real.
  */
+
+/** Respuesta del asistente demo con sus opciones rápidas (botones). */
+export interface DemoReply {
+  reply: string;
+  quickReplies?: ChatQuickReply[];
+}
 
 // --------------------------------------------------------------- estado
 
@@ -191,13 +206,20 @@ function availabilityFor(dateKey: string, serviceId: string, addonIds: string[] 
   return result.ok ? result.value.slots : [];
 }
 
-function availabilityReply(dateKey: string, serviceId: string): string {
+/** Última disponibilidad consultada por conversación (para los botones). */
+const lastAvailability = new Map<
+  string,
+  { dateKey: string; serviceId: string; slots: AvailabilitySlot[] }
+>();
+
+function availabilityReply(conversationId: string, dateKey: string, serviceId: string): string {
   const service = SERVICES.find((s) => s.id === serviceId);
   const slots = availabilityFor(dateKey, serviceId);
+  lastAvailability.set(conversationId, { dateKey, serviceId, slots });
   if (slots.length === 0) {
     return `No hay huecos el ${formatDateLabel(dateKey)} para ${service?.name ?? serviceId}. Prueba con otro día (lun–sáb; domingo cerrado).`;
   }
-  return `Huecos el ${formatDateLabel(dateKey)} para ${service?.name ?? serviceId}:\n${formatSlots(slots)}\n\n¿Te reserva alguno? Escribe "reservar" y te lo preparo.`;
+  return `Huecos el ${formatDateLabel(dateKey)} para ${service?.name ?? serviceId}:\n${formatSlots(slots)}\n\n¿Te reserva alguno? Elige un hueco o escribe "reservar" y te lo preparo.`;
 }
 
 function bookingSummary(appointment: Appointment): string {
@@ -362,7 +384,7 @@ function availabilityStep(
   const dateKey = parseDateKey(text);
   if (!dateKey) return "No he entendido la fecha. Escribe “mañana”, “15/12” o “2026-12-15”.";
   flows().delete(conversationId);
-  return availabilityReply(dateKey, flow.serviceId!);
+  return availabilityReply(conversationId, dateKey, flow.serviceId!);
 }
 
 function cancelStep(
@@ -499,10 +521,84 @@ function detectIntent(lower: string): string | null {
 }
 
 /**
- * Procesa el último mensaje del usuario y devuelve la respuesta del
- * asistente demo. Estado por conversationId en memoria.
+ * Extrae de un mensaje los datos ya dados de una reserva (servicio, día,
+ * hora) para entrar en el paso que toque: los botones de la interfaz mandan
+ * mensajes con los tres datos ya decididos.
  */
-export function runDemoChat(conversationId: string, messages: ChatMessage[]): string {
+function prefillOne(text: string): {
+  serviceId?: string;
+  dateKey?: string;
+  time?: string;
+} {
+  const withoutDates = text
+    .replace(/\d{4}-\d{2}-\d{2}/g, " ")
+    .replace(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/g, " ")
+    .replace(/\bpasado ma[ñn]?ana\b/gi, " ")
+    .replace(/\bma[ñn]?ana\b/gi, " ");
+  return {
+    dateKey: parseDateKey(text),
+    time: parseTime(withoutDates),
+    serviceId: findService(text)?.id,
+  };
+}
+
+/** Opciones rápidas del asistente demo (mismas que en el chat real). */
+function demoQuickReplies(conversationId: string, reply: string): ChatQuickReply[] {
+  const flow = flows().get(conversationId);
+  if (flow) {
+    switch (flow.mode) {
+      case "reserve":
+        if (flow.step === "service") return serviceQuickReplies();
+        if (flow.step === "date") return dayQuickReplies();
+        if (flow.step === "time") {
+          return slotQuickReplies(availabilityFor(flow.dateKey!, flow.serviceId!), "time");
+        }
+        return [];
+      case "availability":
+        if (flow.step === "service") return serviceQuickReplies();
+        if (flow.step === "date") return dayQuickReplies();
+        return [];
+      case "cancel":
+      case "change": {
+        if (flow.step !== "pick") return [];
+        const candidates = (flow.candidates ?? [])
+          .map((id) => store.getAppointment(id))
+          .filter((a): a is Appointment => Boolean(a));
+        return pickQuickReplies(candidates, "numbered");
+      }
+    }
+  }
+
+  if (reply.startsWith("Huecos el")) {
+    const last = lastAvailability.get(conversationId);
+    if (!last) return [];
+    const service = SERVICES.find((s) => s.id === last.serviceId);
+    return slotQuickReplies(last.slots, "booking", { service, dateKey: last.dateKey });
+  }
+  if (/^(✅|🔁|❌)/.test(reply)) return followUpQuickReplies();
+  if (reply.startsWith("Catálogo Destellos Nails")) return serviceQuickReplies();
+  if (
+    reply.startsWith("¡Hola!") ||
+    reply.startsWith("Puedo ayudarte") ||
+    reply.startsWith("No estoy seguro") ||
+    reply.startsWith("Horario:")
+  ) {
+    return STARTER_QUICK_REPLIES;
+  }
+  return [];
+}
+
+/**
+ * Procesa el último mensaje del usuario y devuelve la respuesta del
+ * asistente demo con sus opciones rápidas. Estado por conversationId en
+ * memoria.
+ */
+export function runDemoChat(conversationId: string, messages: ChatMessage[]): DemoReply {
+  const reply = demoReply(conversationId, messages);
+  return { reply, quickReplies: demoQuickReplies(conversationId, reply) };
+}
+
+function demoReply(conversationId: string, messages: ChatMessage[]): string {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   if (!lastUser) return GREETING;
   const text = lastUser.content;
@@ -521,8 +617,31 @@ export function runDemoChat(conversationId: string, messages: ChatMessage[]): st
     case "hours":
       return "Horario:\n• Lunes a viernes: 10:00–19:00\n• Sábado: 10:00–14:00\n• Domingo: cerrado\n\nEntre citas dejamos 10 min de margen. Los cambios y cancelaciones se piden con al menos 12 horas de antelación.";
     case "reserve": {
-      flows().set(conversationId, { mode: "reserve", step: "service" });
-      return `¡Vamos a reservar! 🌸\n\n${SERVICE_QUESTION}`;
+      // Con botones, el mensaje puede traer ya servicio/día/hora: se entra en
+      // el paso que toque y solo se pregunta lo que falta.
+      const data = prefillOne(text);
+      const flow: Extract<Flow, { mode: "reserve" }> = {
+        mode: "reserve",
+        step: "service",
+        ...data,
+      };
+      if (data.serviceId && data.dateKey && data.time) flow.step = "name";
+      else if (data.serviceId && data.dateKey) flow.step = "time";
+      else if (data.serviceId) flow.step = "date";
+      flows().set(conversationId, flow);
+      const service = data.serviceId
+        ? SERVICES.find((s) => s.id === data.serviceId)
+        : undefined;
+      switch (flow.step) {
+        case "date":
+          return `Perfecto: ${service?.name ?? ""} (${service?.durationMinutes ?? ""} min). ¿Para qué día? (p. ej. "mañana", "15/12" o "2026-12-15"; domingo cerrado)`;
+        case "time":
+          return `¿A qué hora el ${formatDateLabel(data.dateKey!)}? Elige una opción o escribe la hora (p. ej. "10:30").`;
+        case "name":
+          return "Perfecto. ¿Tu nombre?";
+        default:
+          return `¡Vamos a reservar! 🌸\n\n${SERVICE_QUESTION}`;
+      }
     }
     case "availability": {
       flows().set(conversationId, { mode: "availability", step: "service" });
@@ -545,4 +664,5 @@ export function runDemoChat(conversationId: string, messages: ChatMessage[]): st
 export function resetDemoChatFlows(): void {
   flows().clear();
   historyStore().clear();
+  lastAvailability.clear();
 }

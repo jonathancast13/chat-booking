@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { addDaysToDateKey, SALON_SCHEDULE } from "@/domain/schedule";
 import { isoWithOffset, localDateKey, zonedToUtc } from "@/domain/timezone";
 import type { ChatMessage } from "@/shared/types";
-import { appendDemoHistory, getDemoHistory, resetDemoChatFlows, runDemoChat } from "./chat";
+import {
+  appendDemoHistory,
+  getDemoHistory,
+  resetDemoChatFlows,
+  runDemoChat,
+  type DemoReply,
+} from "./chat";
 import { createAppointment, listAppointments, resetDemoStore } from "./store";
 
 /**
@@ -20,6 +26,10 @@ function futureOpenDate(minDaysAhead = 2): string {
 }
 
 function ask(cid: string, text: string): string {
+  return askFull(cid, text).reply;
+}
+
+function askFull(cid: string, text: string): DemoReply {
   const messages: ChatMessage[] = [{ role: "user", content: text }];
   return runDemoChat(cid, messages);
 }
@@ -282,5 +292,65 @@ describe("cambio de cita (chat demo)", () => {
     expect(stored.find((a) => a.customerPhone === "+34600123456")?.startAt).toContain(
       "T10:00:00",
     );
+  });
+});
+
+describe("runDemoChat — opciones rápidas (botones)", () => {
+  it("ofrece los servicios base al pedir reservar", () => {
+    const result = askFull("conv-opts-1", "quiero reservar una cita");
+    const labels = (result.quickReplies ?? []).map((o) => o.label);
+    expect(labels.some((l) => l.includes("Manicura básica"))).toBe(true);
+    expect(labels.some((l) => l.includes("Extensión de uñas"))).toBe(true);
+    // El nail art es complemento: no se ofrece como servicio reservable.
+    expect(labels.some((l) => l.includes("Nail art"))).toBe(false);
+  });
+
+  it("ofrece días abiertos (sin domingos) y horas reales", () => {
+    const cid = "conv-opts-2";
+    const date = futureOpenDate();
+    ask(cid, "reservar");
+    const dayResult = askFull(cid, "básica");
+    const days = dayResult.quickReplies ?? [];
+    expect(days.length).toBeGreaterThan(2);
+    for (const option of days) {
+      expect(option.message).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(new Date(`${option.message}T12:00:00Z`).getUTCDay()).not.toBe(0);
+    }
+
+    const timeResult = askFull(cid, date);
+    const labels = (timeResult.quickReplies ?? []).map((o) => o.label);
+    expect(labels).toContain("10:00");
+    for (const option of timeResult.quickReplies ?? []) {
+      expect(option.message).toMatch(/^\d{2}:\d{2}$/);
+    }
+  });
+
+  it("cada hueco de la disponibilidad arranca la reserva directamente", () => {
+    const cid = "conv-opts-3";
+    const date = futureOpenDate();
+    ask(cid, "disponibilidad");
+    ask(cid, "básica");
+    const result = askFull(cid, date);
+    const booking = (result.quickReplies ?? []).find((o) =>
+      o.message.includes("a las"),
+    );
+    expect(booking).toBeDefined();
+    expect(booking!.message).toContain("Manicura básica");
+    expect(booking!.message).toContain(date);
+    // Al pulsar el hueco solo faltan nombre y teléfono.
+    expect(askFull(cid, booking!.message).reply).toContain("¿Tu nombre?");
+  });
+
+  it("tras confirmar la cita ofrece reservar otra", () => {
+    const cid = "conv-opts-4";
+    const date = futureOpenDate();
+    ask(cid, "reservar");
+    ask(cid, "básica");
+    ask(cid, date);
+    ask(cid, "10:00");
+    ask(cid, "Luis Demo");
+    const result = askFull(cid, "+34611222333");
+    expect(result.reply).toContain("✅ Cita confirmada");
+    expect(result.quickReplies?.[0].label).toBe("Reservar otra cita");
   });
 });

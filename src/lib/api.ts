@@ -2,6 +2,7 @@ import type {
   Appointment,
   AttendanceStatus,
   AvailabilitySlot,
+  ChatQuickReply,
 } from "@/shared/types";
 import { isDemoMode } from "@/demo/mode";
 
@@ -115,7 +116,13 @@ export function fetchAvailability(params: {
 export function sendChatMessage(payload: {
   conversationId: string;
   message: string;
-}): Promise<{ conversationId: string; reply: string; mode?: "ai" | "basic" }> {
+}): Promise<{
+  conversationId: string;
+  reply: string;
+  mode?: "ai" | "basic";
+  /** Opciones rápidas (botones) del último turno; aditivo y opcional. */
+  quickReplies?: ChatQuickReply[];
+}> {
   return request("/chat", {
     method: "POST",
     body: JSON.stringify(payload),

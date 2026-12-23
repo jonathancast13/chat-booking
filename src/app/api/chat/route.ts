@@ -23,10 +23,16 @@ export async function POST(request: Request): Promise<Response> {
 
   // Historial servidor-side (en memoria): paridad con el contrato real.
   appendDemoHistory(conversationId, { role: "user", content: message });
-  const reply = runDemoChat(conversationId, [
+  const result = runDemoChat(conversationId, [
     { role: "user", content: message },
   ]);
-  appendDemoHistory(conversationId, { role: "assistant", content: reply });
+  appendDemoHistory(conversationId, { role: "assistant", content: result.reply });
 
-  return json(200, { conversationId, reply });
+  // `quickReplies` opcional y aditivo: botones de la interfaz, como en la
+  // API real. Sin IA ni Bedrock en demo.
+  return json(200, {
+    conversationId,
+    reply: result.reply,
+    ...(result.quickReplies?.length ? { quickReplies: result.quickReplies } : {}),
+  });
 }

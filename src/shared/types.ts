@@ -52,6 +52,14 @@ export interface ChatMessage {
   content: string;
 }
 
+/** Opción rápida (botón) que el asistente ofrece en la interfaz del chat. */
+export interface ChatQuickReply {
+  /** Texto visible en el botón y en la burbuja del usuario. */
+  label: string;
+  /** Mensaje que se envía al asistente al pulsar el botón. */
+  message: string;
+}
+
 /** Resultado de una operación de reserva del backend (nunca lo decide el modelo). */
 export type BookingResult =
   | { ok: true; appointment: Appointment }

@@ -1,5 +1,5 @@
 import { chatRequestSchema } from "@/shared/schemas";
-import type { ChatMessage } from "@/shared/types";
+import type { ChatMessage, ChatQuickReply } from "@/shared/types";
 import { runConversation } from "./chat/converse";
 import { logFallback, runFallbackChat } from "./chat/fallback";
 import { validationError } from "./handlers/common";
@@ -20,6 +20,8 @@ import { loadChatHistory, saveChatHistory } from "./repository/db";
  *   ninguna cita puede quedar confirmada).
  * - Si Bedrock no está disponible, cae al asistente por reglas (modo básico,
  *   mismo backend validado). Si tampoco puede, 503 sin reservar nada.
+ * - La respuesta lleva `quickReplies` (opcional): botones de la interfaz
+ *   derivados de forma determinista del flujo o de las herramientas.
  */
 
 /** Errores de servicio de Bedrock que justifican el modo básico. */
@@ -79,9 +81,12 @@ export async function handler(event: HttpEventV2): Promise<HttpResult> {
 
     // 3) Conversación con Bedrock (herramientas validadas por el backend).
     let reply: string;
+    let quickReplies: ChatQuickReply[] = [];
     let mode: "ai" | "basic" = "ai";
     try {
-      reply = await runConversation(conversationId, messages);
+      const conversation = await runConversation(conversationId, messages);
+      reply = conversation.reply;
+      quickReplies = conversation.quickReplies;
     } catch (error) {
       if (!isBedrockUnavailable(error)) throw error;
       // Modo básico: mismo backend validado, solo reglas (sin IA).
@@ -90,7 +95,9 @@ export async function handler(event: HttpEventV2): Promise<HttpResult> {
         errorName: (error as { name?: string })?.name ?? "unknown",
       });
       logFallback(conversationId);
-      reply = await runFallbackChat(conversationId, messages);
+      const fallback = await runFallbackChat(conversationId, messages);
+      reply = fallback.reply;
+      quickReplies = fallback.quickReplies ?? [];
       mode = "basic";
     }
 
@@ -111,7 +118,13 @@ export async function handler(event: HttpEventV2): Promise<HttpResult> {
     // Sin contenido del mensaje: minimización de datos personales.
     logInfo("chat_completado", { conversationId, mensajes: messages.length, mode });
 
-    return json(200, { conversationId, reply, mode });
+    // `quickReplies` es opcional y aditivo: solo cuando hay botones que pintar.
+    return json(200, {
+      conversationId,
+      reply,
+      mode,
+      ...(quickReplies.length > 0 ? { quickReplies } : {}),
+    });
   } catch (error) {
     if (error instanceof Error && "statusCode" in error) {
       const httpError = error as Error & { statusCode: number; code: string };

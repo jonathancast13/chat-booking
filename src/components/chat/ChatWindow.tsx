@@ -2,23 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Sparkle } from "@/components/brand/Sparkle";
-import { Clock, Heart, MessageCircle } from "@/components/icons";
-import type { ChatMessage } from "@/shared/types";
+import { STARTER_QUICK_REPLIES } from "@/domain/chat-options";
+import type { ChatMessage, ChatQuickReply } from "@/shared/types";
 import { sendChatMessage } from "@/lib/api";
 
-const GREETING: ChatMessage = {
+/** Mensaje local: el contenido que se pinta + las opciones del turno. */
+interface LocalMessage extends ChatMessage {
+  quickReplies?: ChatQuickReply[];
+}
+
+const GREETING: LocalMessage = {
   role: "assistant",
   content:
     "¡Hola! Soy Naila, la asistente de Destellos Nails 🌸 Puedo resolver dudas sobre servicios y horarios, y ayudarte a reservar, cambiar o cancelar tu cita. ¿En qué te ayudo?",
+  quickReplies: STARTER_QUICK_REPLIES,
 };
-
-/** Accesos rápidos: intenciones que entienden la IA y el modo básico. */
-const QUICK_ACTIONS = [
-  { label: "Reservar", message: "Quiero reservar una cita" },
-  { label: "Disponibilidad", message: "¿Qué huecos hay libres?" },
-  { label: "Servicios", message: "¿Qué servicios tenéis?" },
-  { label: "Horario", message: "¿Cuál es el horario?" },
-] as const;
 
 /**
  * Nueva conversación: UUID criptográfico cuando existe (siempre en
@@ -38,9 +36,12 @@ function newConversationId(): string {
  * Ventana de conversación con la asistente (POST /chat).
  * El historial lo guarda el servidor: aquí solo se muestra y se envía el
  * mensaje nuevo (`{ conversationId, message }`).
+ *
+ * Las opciones rápidas (botones) del último turno se pintan sobre el
+ * compositor: al pulsarlas se envía su `message` y se muestra su `label`.
  */
 export function ChatWindow() {
-  const [messages, setMessages] = useState<ChatMessage[]>([GREETING]);
+  const [messages, setMessages] = useState<LocalMessage[]>([GREETING]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   // Modo básico: el asistente por reglas responde sin IA (Bedrock no disponible).
@@ -56,7 +57,7 @@ export function ChatWindow() {
     bottomRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" });
   }, [messages, busy]);
 
-  async function send(rawText: string) {
+  async function send(rawText: string, displayText?: string) {
     const text = rawText.trim();
     if (!text || busy) return;
 
@@ -64,7 +65,9 @@ export function ChatWindow() {
       conversationIdRef.current = newConversationId();
     }
 
-    const next: ChatMessage[] = [...messages, { role: "user", content: text }];
+    // La burbuja del usuario muestra lo que eligió; al servidor va el mensaje.
+    const shown = displayText ?? text;
+    const next: LocalMessage[] = [...messages, { role: "user", content: shown }];
     setMessages(next);
     setInput("");
     setBusy(true);
@@ -75,7 +78,14 @@ export function ChatWindow() {
         message: text,
       });
       setBasicMode(data.mode === "basic");
-      setMessages((current) => [...current, { role: "assistant", content: data.reply }]);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: data.reply,
+          quickReplies: data.quickReplies,
+        },
+      ]);
     } catch (error) {
       const message =
         error instanceof Error
@@ -89,6 +99,11 @@ export function ChatWindow() {
       setBusy(false);
     }
   }
+
+  // Opciones del último turno del asistente: solo tiene sentido mostrar las
+  // más recientes, y nunca mientras se está escribiendo la respuesta.
+  const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
+  const quickReplies = busy ? [] : (lastAssistant?.quickReplies ?? []);
 
   return (
     <div className="chat-window">
@@ -133,28 +148,21 @@ export function ChatWindow() {
         </p>
       )}
 
-      <div className="chat-chips" role="group" aria-label="Accesos rápidos">
-        {QUICK_ACTIONS.map((action) => (
-          <button
-            key={action.label}
-            type="button"
-            disabled={busy}
-            onClick={() => void send(action.message)}
-            className="chip"
-          >
-            {action.label === "Reservar" ? (
-              <Sparkle size={13} />
-            ) : action.label === "Horario" ? (
-              <Clock size={13} />
-            ) : action.label === "Servicios" ? (
-              <Heart size={13} />
-            ) : (
-              <MessageCircle size={13} />
-            )}
-            {action.label}
-          </button>
-        ))}
-      </div>
+      {quickReplies.length > 0 && (
+        <div className="chat-chips" role="group" aria-label="Opciones sugeridas">
+          {quickReplies.map((option) => (
+            <button
+              key={`${option.label}-${option.message}`}
+              type="button"
+              disabled={busy}
+              onClick={() => void send(option.message, option.label)}
+              className="chip"
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <form
         className="chat-input"

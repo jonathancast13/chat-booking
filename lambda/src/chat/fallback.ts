@@ -1,3 +1,11 @@
+import {
+  followUpQuickReplies,
+  pickQuickReplies,
+  serviceQuickReplies,
+  slotQuickReplies,
+  dayQuickReplies,
+  STARTER_QUICK_REPLIES,
+} from "@/domain/chat-options";
 import { addDaysToDateKey } from "@/domain/schedule";
 import { isoWithOffset, localDateKey, zonedToUtc } from "@/domain/timezone";
 import {
@@ -12,7 +20,7 @@ import {
   localDateSchema,
   phoneSchema,
 } from "@/shared/schemas";
-import type { Appointment, AvailabilitySlot, ChatMessage } from "@/shared/types";
+import type { Appointment, AvailabilitySlot, ChatMessage, ChatQuickReply } from "@/shared/types";
 import {
   cancelReservationCore,
   createReservationCore,
@@ -36,6 +44,10 @@ import { logInfo, metric } from "../logger";
  * solo se confirma lo que quedó guardado y nunca se promete un hueco sin
  * comprobarlo. El estado del flujo se persiste en DynamoDB (ítem CHAT#/FLOW),
  * nunca en memoria: un reinicio de Lambda no pierde el flujo.
+ *
+ * Cada respuesta lleva sus opciones rápidas (botones): el servicio, el día, la
+ * hora o la cita se eligen sin escribir; solo el nombre y el teléfono se
+ * teclean.
  */
 
 // --------------------------------------------------------------- estado
@@ -59,6 +71,16 @@ export type FallbackFlow =
       candidates?: string[];
       dateKey?: string;
     };
+
+/** Respuesta del asistente por reglas con sus opciones rápidas (botones). */
+export interface FallbackReply {
+  reply: string;
+  quickReplies?: ChatQuickReply[];
+}
+
+function say(reply: string, quickReplies?: ChatQuickReply[]): FallbackReply {
+  return quickReplies && quickReplies.length > 0 ? { reply, quickReplies } : { reply };
+}
 
 /** Backend validado que usa el asistente (inyectable para tests). */
 export interface FallbackBackend {
@@ -215,6 +237,11 @@ function startAtOf(dateKey: string, time: string): string {
   return isoWithOffset(zonedToUtc(dateKey, time, SALON_TIMEZONE), SALON_TIMEZONE);
 }
 
+/** Pregunta de día con la fecha actual clara y sin fechas fijas. */
+function dateQuestion(): string {
+  return `¿Para qué día? Hoy es ${formatDateLabel(todayKey())} (elige una opción o escribe "mañana", "15/12" o "${todayKey()}"; domingo cerrado).`;
+}
+
 function bookingSummary(appointment: Appointment): string {
   const service = SERVICES.find((s) => s.id === appointment.serviceId);
   const addons = appointment.addonIds
@@ -227,7 +254,7 @@ function bookingSummary(appointment: Appointment): string {
   ].join("\n");
 }
 
-/** Citas futuras del teléfono con al menos 12 h de antelación. */
+/** Citas futuras del teléfono con al menos 12 horas de antelación. */
 async function upcomingByPhone(
   backend: FallbackBackend,
   phone: string,
@@ -253,6 +280,19 @@ function numberedCitations(candidates: Appointment[]): string {
     .join("\n");
 }
 
+/** Carga las citas candidatas guardadas en el flujo (para textos y botones). */
+async function loadCandidates(
+  backend: FallbackBackend,
+  ids: string[] | undefined,
+): Promise<Appointment[]> {
+  const found: Appointment[] = [];
+  for (const id of ids ?? []) {
+    const appointment = await backend.getAppointment(id);
+    if (appointment) found.push(appointment);
+  }
+  return found;
+}
+
 function pickIndex(text: string, total: number): number | undefined {
   const match = /\d+/.exec(fold(text));
   if (!match) return undefined;
@@ -275,7 +315,7 @@ const GREETING =
 const SERVICE_QUESTION =
   "¿Qué servicio te apetece?\n" +
   serviceList() +
-  '\nEscribe el nombre (p. ej. "semipermanente").';
+  '\nElige una opción o escribe el nombre (p. ej. "semipermanente").';
 
 // ------------------------------------------------------------- flujo paso
 
@@ -285,13 +325,16 @@ async function handleStep(
   text: string,
   userCount: number,
   backend: FallbackBackend,
-): Promise<string> {
+): Promise<FallbackReply> {
   const lower = fold(text);
 
   // Abortar cualquier flujo.
   if (ABORT_RE.test(lower)) {
     await backend.saveFlow(conversationId, null);
-    return "Vale, lo dejo aquí. Escribe “reservar”, “disponibilidad” o “ayuda” cuando quieras.";
+    return say(
+      "Vale, lo dejo aquí. Escribe “reservar”, “disponibilidad” o “ayuda” cuando quieras.",
+      STARTER_QUICK_REPLIES,
+    );
   }
 
   if (flow.mode === "reserve") return reserveStep(flow, conversationId, text, userCount, backend);
@@ -306,57 +349,74 @@ async function reserveStep(
   text: string,
   userCount: number,
   backend: FallbackBackend,
-): Promise<string> {
+): Promise<FallbackReply> {
   switch (flow.step) {
     case "service": {
       const service = findService(text);
-      if (!service) return `No reconozco ese servicio.\n\n${SERVICE_QUESTION}`;
+      if (!service) return say(`No reconozco ese servicio.\n\n${SERVICE_QUESTION}`, serviceQuickReplies());
       flow.serviceId = service.id;
       flow.step = "date";
       await backend.saveFlow(conversationId, flow);
-      return `Perfecto: ${service.name} (${service.durationMinutes} min). ¿Para qué día? (p. ej. "mañana", "15/12" o "${todayKey()}"; domingo cerrado)`;
+      return say(
+        `Perfecto: ${service.name} (${service.durationMinutes} min). ${dateQuestion()}`,
+        dayQuickReplies(),
+      );
     }
     case "date": {
       const dateKey = parseDateKey(text);
       if (!dateKey) {
-        return "No he entendido la fecha. Escribe “mañana”, “pasado mañana”, “15/12” o “2026-12-15”.";
+        return say(
+          `No he entendido la fecha. ${dateQuestion()}`,
+          dayQuickReplies(),
+        );
       }
       const slots = await availabilityFor(backend, dateKey, flow.serviceId!);
       if (slots.length === 0) {
-        return `Ese día no tengo huecos (${formatDateLabel(dateKey)}). Prueba con otro día (lun–sáb; domingo cerrado).`;
+        return say(
+          `Ese día no tengo huecos (${formatDateLabel(dateKey)}). Prueba con otro día (lun–sáb; domingo cerrado).`,
+          dayQuickReplies(),
+        );
       }
       flow.dateKey = dateKey;
       flow.step = "time";
       await backend.saveFlow(conversationId, flow);
-      return `¿A qué hora el ${formatDateLabel(dateKey)}? Escribe la hora (p. ej. "10:30").`;
+      return say(
+        `¿A qué hora el ${formatDateLabel(dateKey)}? Elige una opción o escribe la hora (p. ej. "10:30").`,
+        slotQuickReplies(slots, "time"),
+      );
     }
     case "time": {
-      const time = parseTime(text);
-      if (!time) return 'No he entendido la hora. Escribe algo como "10:30".';
-      const startAt = startAtOf(flow.dateKey!, time);
       const slots = await availabilityFor(backend, flow.dateKey!, flow.serviceId!);
+      const time = parseTime(text);
+      if (!time) {
+        return say('No he entendido la hora. Elige una opción o escribe algo como "10:30".', slotQuickReplies(slots, "time"));
+      }
+      const startAt = startAtOf(flow.dateKey!, time);
       if (!slots.some((s) => s.startAt === startAt)) {
-        return `A las ${time} no hay hueco el ${formatDateLabel(flow.dateKey!)}. Disponibles:\n${formatSlots(slots)}\n\n¿Elige otra hora?`;
+        return say(
+          `A las ${time} no hay hueco el ${formatDateLabel(flow.dateKey!)}. Disponibles:\n${formatSlots(slots)}\n\n¿Elige otra hora?`,
+          slotQuickReplies(slots, "time"),
+        );
       }
       flow.time = time;
       flow.step = "name";
       await backend.saveFlow(conversationId, flow);
-      return "Perfecto. ¿Tu nombre?";
+      return say("Perfecto. ¿Tu nombre?");
     }
     case "name": {
       const parsed = customerNameSchema.safeParse(text);
       if (!parsed.success) {
-        return "Necesito un nombre (mínimo 2 letras) para la reserva.";
+        return say("Necesito un nombre (mínimo 2 letras) para la reserva.");
       }
       flow.name = parsed.data;
       flow.step = "phone";
       await backend.saveFlow(conversationId, flow);
-      return "Y un teléfono de contacto (solo lo usamos para esta cita).";
+      return say("Y un teléfono de contacto (solo lo usamos para esta cita).");
     }
     case "phone": {
       const parsed = phoneSchema.safeParse(text);
       if (!parsed.success) {
-        return "Ese teléfono no parece válido (solo dígitos, espacios o +). Prueba otra vez.";
+        return say("Ese teléfono no parece válido (solo dígitos, espacios o +). Prueba otra vez.");
       }
       const startAt = startAtOf(flow.dateKey!, flow.time!);
       // Se limpia el flujo ANTES de escribir: si el guardado falla o no
@@ -374,9 +434,12 @@ async function reserveStep(
         idempotencyKey: `${conversationId}:fallback:${userCount}:${startAt}`,
       });
       if (!result.ok) {
-        return `No se ha podido guardar la cita: ${result.failure.message} (no está confirmada).`;
+        return say(`No se ha podido guardar la cita: ${result.failure.message} (no está confirmada).`);
       }
-      return `${bookingSummary(result.value.appointment)}\n\n¡Nos vemos en Destellos Nails! 🌸`;
+      return say(
+        `${bookingSummary(result.value.appointment)}\n\n¡Nos vemos en Destellos Nails! 🌸`,
+        followUpQuickReplies(),
+      );
     }
   }
 }
@@ -386,18 +449,18 @@ async function availabilityStep(
   conversationId: string,
   text: string,
   backend: FallbackBackend,
-): Promise<string> {
+): Promise<FallbackReply> {
   if (flow.step === "service") {
     const service = findService(text);
-    if (!service) return `¿Para qué servicio?\n${SERVICE_QUESTION}`;
+    if (!service) return say(`¿Para qué servicio?\n${SERVICE_QUESTION}`, serviceQuickReplies());
     flow.serviceId = service.id;
     flow.step = "date";
     await backend.saveFlow(conversationId, flow);
-    return "¿Para qué día? (p. ej. “mañana” o “15/12”)";
+    return say(`¿Para qué día? ${dateQuestion()}`, dayQuickReplies());
   }
   const dateKey = parseDateKey(text);
   if (!dateKey) {
-    return "No he entendido la fecha. Escribe “mañana”, “15/12” o “2026-12-15”.";
+    return say(`No he entendido la fecha. ${dateQuestion()}`, dayQuickReplies());
   }
   await backend.saveFlow(conversationId, null);
   return availabilityReply(backend, dateKey, flow.serviceId!);
@@ -408,17 +471,17 @@ async function cancelStep(
   conversationId: string,
   text: string,
   backend: FallbackBackend,
-): Promise<string> {
+): Promise<FallbackReply> {
   if (flow.step === "phone") {
     const parsed = phoneSchema.safeParse(text);
     if (!parsed.success) {
-      return "Escribe el teléfono con el que reservaste (p. ej. 600 123 456).";
+      return say("Escribe el teléfono con el que reservaste (p. ej. 600 123 456).");
     }
     flow.phone = parsed.data;
     const candidates = await upcomingByPhone(backend, parsed.data);
     if (candidates.length === 0) {
       await backend.saveFlow(conversationId, null);
-      return "No he encontrado citas futuras con ese teléfono (con más de 12 h de antelación).";
+      return say("No he encontrado citas futuras con ese teléfono (con más de 12 h de antelación).");
     }
     if (candidates.length === 1) {
       return finishCancel(flow, conversationId, candidates[0], backend);
@@ -426,17 +489,24 @@ async function cancelStep(
     flow.candidates = candidates.map((a) => a.id);
     flow.step = "pick";
     await backend.saveFlow(conversationId, flow);
-    return `Tienes ${candidates.length} citas. ¿Cuál cancelo?\n${numberedCitations(candidates)}\nResponde con el número.`;
+    return say(
+      `Tienes ${candidates.length} citas. ¿Cuál cancelo?\n${numberedCitations(candidates)}\nElige una opción o responde con el número.`,
+      pickQuickReplies(candidates, "numbered"),
+    );
   }
 
+  const candidates = await loadCandidates(backend, flow.candidates);
   const index = pickIndex(text, flow.candidates?.length ?? 0);
   if (index === undefined) {
-    return "Responde con el número de la cita que quieres cancelar.";
+    return say(
+      "Responde con el número de la cita que quieres cancelar.",
+      pickQuickReplies(candidates, "numbered"),
+    );
   }
   const appointment = await backend.getAppointment(flow.candidates![index]);
   if (!appointment) {
     await backend.saveFlow(conversationId, null);
-    return "Esa cita ya no existe.";
+    return say("Esa cita ya no existe.");
   }
   return finishCancel(flow, conversationId, appointment, backend);
 }
@@ -446,16 +516,19 @@ async function finishCancel(
   conversationId: string,
   appointment: Appointment,
   backend: FallbackBackend,
-): Promise<string> {
+): Promise<FallbackReply> {
   // La política (teléfono + 12 h) la valida el backend en la cancelación.
   await backend.saveFlow(conversationId, null);
   const result = await backend.cancelReservation({
     appointmentId: appointment.id,
     customerPhone: flow.phone,
   });
-  if (!result.ok) return `No se ha podido cancelar: ${result.failure.message}`;
+  if (!result.ok) return say(`No se ha podido cancelar: ${result.failure.message}`);
   const service = SERVICES.find((s) => s.id === appointment.serviceId);
-  return `❌ Cita cancelada: ${service?.name ?? appointment.serviceId}, ${formatDateLabel(localDateKey(new Date(appointment.startAt), SALON_TIMEZONE))} a las ${formatTimeLabel(appointment.startAt)}. El hueco queda liberado.`;
+  return say(
+    `❌ Cita cancelada: ${service?.name ?? appointment.serviceId}, ${formatDateLabel(localDateKey(new Date(appointment.startAt), SALON_TIMEZONE))} a las ${formatTimeLabel(appointment.startAt)}. El hueco queda liberado.`,
+    followUpQuickReplies(),
+  );
 }
 
 async function changeStep(
@@ -463,57 +536,72 @@ async function changeStep(
   conversationId: string,
   text: string,
   backend: FallbackBackend,
-): Promise<string> {
+): Promise<FallbackReply> {
   switch (flow.step) {
     case "phone": {
       const parsed = phoneSchema.safeParse(text);
       if (!parsed.success) {
-        return "Escribe el teléfono con el que reservaste (p. ej. 600 123 456).";
+        return say("Escribe el teléfono con el que reservaste (p. ej. 600 123 456).");
       }
       flow.phone = parsed.data;
       const candidates = await upcomingByPhone(backend, parsed.data);
       if (candidates.length === 0) {
         await backend.saveFlow(conversationId, null);
-        return "No he encontrado citas futuras con ese teléfono (con más de 12 h de antelación).";
+        return say("No he encontrado citas futuras con ese teléfono (con más de 12 h de antelación).");
       }
       if (candidates.length === 1) {
         flow.appointmentId = candidates[0].id;
         flow.step = "date";
         await backend.saveFlow(conversationId, flow);
-        return "¿Para qué día la mueves? (p. ej. “mañana” o “15/12”)";
+        return say(`¿Para qué día la mueves? ${dateQuestion()}`, dayQuickReplies());
       }
       flow.candidates = candidates.map((a) => a.id);
       flow.step = "pick";
       await backend.saveFlow(conversationId, flow);
-      return `Tienes ${candidates.length} citas. ¿Cuál cambias?\n${numberedCitations(candidates)}\nResponde con el número.`;
+      return say(
+        `Tienes ${candidates.length} citas. ¿Cuál cambias?\n${numberedCitations(candidates)}\nElige una opción o responde con el número.`,
+        pickQuickReplies(candidates, "numbered"),
+      );
     }
     case "pick": {
+      const candidates = await loadCandidates(backend, flow.candidates);
       const index = pickIndex(text, flow.candidates?.length ?? 0);
       if (index === undefined) {
-        return "Responde con el número de la cita que quieres cambiar.";
+        return say(
+          "Responde con el número de la cita que quieres cambiar.",
+          pickQuickReplies(candidates, "numbered"),
+        );
       }
       flow.appointmentId = flow.candidates![index];
       flow.step = "date";
       await backend.saveFlow(conversationId, flow);
-      return "¿Para qué día la mueves? (p. ej. “mañana” o “15/12”)";
+      return say(`¿Para qué día la mueves? ${dateQuestion()}`, dayQuickReplies());
     }
     case "date": {
       const dateKey = parseDateKey(text);
       if (!dateKey) {
-        return "No he entendido la fecha. Escribe “mañana”, “15/12” o “2026-12-15”.";
+        return say(`No he entendido la fecha. ${dateQuestion()}`, dayQuickReplies());
       }
       flow.dateKey = dateKey;
       flow.step = "time";
       await backend.saveFlow(conversationId, flow);
-      return `¿A qué hora el ${formatDateLabel(dateKey)}?`;
+      // Opciones de hora reales de la cita que se mueve.
+      const appointment = await backend.getAppointment(flow.appointmentId!);
+      const slots = appointment
+        ? await availabilityFor(backend, dateKey, appointment.serviceId, appointment.addonIds)
+        : [];
+      return say(
+        `¿A qué hora el ${formatDateLabel(dateKey)}? Elige una opción o escribe la hora.`,
+        slotQuickReplies(slots, "time"),
+      );
     }
     case "time": {
       const time = parseTime(text);
-      if (!time) return 'No he entendido la hora. Escribe algo como "10:30".';
+      if (!time) return say('No he entendido la hora. Elige una opción o escribe algo como "10:30".');
       const appointment = await backend.getAppointment(flow.appointmentId!);
       if (!appointment) {
         await backend.saveFlow(conversationId, null);
-        return "Esa cita ya no existe.";
+        return say("Esa cita ya no existe.");
       }
       const startAt = startAtOf(flow.dateKey!, time);
       await backend.saveFlow(conversationId, null);
@@ -530,9 +618,12 @@ async function changeStep(
           appointment.serviceId,
           appointment.addonIds,
         );
-        return `No se ha podido cambiar la cita: ${result.failure.message}${slots.length ? `\n\nDisponibles el ${formatDateLabel(flow.dateKey!)}:\n${formatSlots(slots)}` : ""}`;
+        return say(
+          `No se ha podido cambiar la cita: ${result.failure.message}${slots.length ? `\n\nDisponibles el ${formatDateLabel(flow.dateKey!)}:\n${formatSlots(slots)}` : ""}`,
+          slotQuickReplies(slots, "time"),
+        );
       }
-      return `🔁 Cita cambiada: ${bookingSummary(result.value.appointment)}`;
+      return say(`🔁 Cita cambiada: ${bookingSummary(result.value.appointment)}`, followUpQuickReplies());
     }
   }
 }
@@ -553,13 +644,19 @@ async function availabilityReply(
   backend: FallbackBackend,
   dateKey: string,
   serviceId: string,
-): Promise<string> {
+): Promise<FallbackReply> {
   const service = SERVICES.find((s) => s.id === serviceId);
   const slots = await availabilityFor(backend, dateKey, serviceId);
   if (slots.length === 0) {
-    return `No hay huecos el ${formatDateLabel(dateKey)} para ${service?.name ?? serviceId}. Prueba con otro día (lun–sáb; domingo cerrado).`;
+    return say(
+      `No hay huecos el ${formatDateLabel(dateKey)} para ${service?.name ?? serviceId}. Prueba con otro día (lun–sáb; domingo cerrado).`,
+      dayQuickReplies(),
+    );
   }
-  return `Huecos el ${formatDateLabel(dateKey)} para ${service?.name ?? serviceId}:\n${formatSlots(slots)}\n\n¿Te reserva alguno? Escribe "reservar" y te lo preparo.`;
+  return say(
+    `Huecos el ${formatDateLabel(dateKey)} para ${service?.name ?? serviceId}:\n${formatSlots(slots)}\n\n¿Te reserva alguno? Elige un hueco o escribe "reservar" y te lo preparo.`,
+    slotQuickReplies(slots, "booking", { service, dateKey }),
+  );
 }
 
 // ------------------------------------------------------------- intenciones
@@ -661,8 +758,8 @@ function prefill(messages: ChatMessage[]): ReserveData {
 
 /**
  * Procesa el último mensaje del usuario con el asistente por reglas y
- * devuelve la respuesta. El estado del flujo vive en DynamoDB (ítem
- * CHAT#/FLOW), no en memoria: sobrevive a reinicios de Lambda.
+ * devuelve la respuesta con sus opciones rápidas. El estado del flujo vive en
+ * DynamoDB (ítem CHAT#/FLOW), no en memoria: sobrevive a reinicios de Lambda.
  *
  * Si no hay flujo activo se reconstruye desde el historial: los disparadores
  * de intención antiguos cuentan (p. ej. «reservar» lo atendió Bedrock y la
@@ -672,9 +769,9 @@ export async function runFallbackChat(
   conversationId: string,
   messages: ChatMessage[],
   backend: FallbackBackend = defaultBackend,
-): Promise<string> {
+): Promise<FallbackReply> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
-  if (!lastUser) return GREETING;
+  if (!lastUser) return say(GREETING, STARTER_QUICK_REPLIES);
   const text = lastUser.content;
   const lower = fold(text);
   // Conteo de turnos: hace determinista la clave de idempotencia de reservas.
@@ -703,13 +800,19 @@ export async function runFallbackChat(
 
   switch (intent) {
     case "greeting":
-      return GREETING;
+      return say(GREETING, STARTER_QUICK_REPLIES);
     case "help":
-      return HELP;
+      return say(HELP, STARTER_QUICK_REPLIES);
     case "services":
-      return `Catálogo Destellos Nails:\n${serviceList()}\n\nLa manicura básica y la semipermanente son los más pedidos 😉`;
+      return say(
+        `Catálogo Destellos Nails:\n${serviceList()}\n\nLa manicura básica y la semipermanente son los más pedidos 😉`,
+        serviceQuickReplies(),
+      );
     case "hours":
-      return "Horario:\n• Lunes a viernes: 10:00–19:00\n• Sábado: 10:00–14:00\n• Domingo: cerrado\n\nEntre citas dejamos 10 min de margen. Los cambios y cancelaciones se piden con al menos 12 horas de antelación.";
+      return say(
+        "Horario:\n• Lunes a viernes: 10:00–19:00\n• Sábado: 10:00–14:00\n• Domingo: cerrado\n\nEntre citas dejamos 10 min de margen. Los cambios y cancelaciones se piden con al menos 12 horas de antelación.",
+        STARTER_QUICK_REPLIES,
+      );
     case "reserve":
       return startReserve(window, conversationId, userCount, backend);
     case "availability":
@@ -719,7 +822,7 @@ export async function runFallbackChat(
     case "change":
       return startChange(window, conversationId, backend);
     default:
-      return `No estoy seguro de entender eso.\n\n${HELP}`;
+      return say(`No estoy seguro de entender eso.\n\n${HELP}`, STARTER_QUICK_REPLIES);
   }
 }
 
@@ -729,7 +832,7 @@ async function startReserve(
   conversationId: string,
   userCount: number,
   backend: FallbackBackend,
-): Promise<string> {
+): Promise<FallbackReply> {
   const data = prefill(window);
   const { phone, ...flowData } = data;
   if (!data.serviceId) {
@@ -738,7 +841,7 @@ async function startReserve(
       step: "service",
       ...flowData,
     } satisfies FallbackFlow);
-    return `¡Vamos a reservar! 🌸\n\n${SERVICE_QUESTION}`;
+    return say(`¡Vamos a reservar! 🌸\n\n${SERVICE_QUESTION}`, serviceQuickReplies());
   }
   const service = SERVICES.find((s) => s.id === data.serviceId)!;
   if (!data.dateKey) {
@@ -747,7 +850,20 @@ async function startReserve(
       step: "date",
       ...flowData,
     } satisfies FallbackFlow);
-    return `Perfecto: ${service.name} (${service.durationMinutes} min). ¿Para qué día? (p. ej. "mañana", "15/12" o "${todayKey()}"; domingo cerrado)`;
+    return say(`Perfecto: ${service.name} (${service.durationMinutes} min). ${dateQuestion()}`, dayQuickReplies());
+  }
+  const slots = await availabilityFor(backend, data.dateKey, data.serviceId);
+  if (slots.length === 0) {
+    // Sin huecos ese día: se retoma la elección de día con los botones.
+    await backend.saveFlow(conversationId, {
+      mode: "reserve",
+      step: "date",
+      ...flowData,
+    } satisfies FallbackFlow);
+    return say(
+      `No hay huecos el ${formatDateLabel(data.dateKey)} para ${service.name}. ${dateQuestion()}`,
+      dayQuickReplies(),
+    );
   }
   if (!data.time) {
     await backend.saveFlow(conversationId, {
@@ -755,7 +871,10 @@ async function startReserve(
       step: "time",
       ...flowData,
     } satisfies FallbackFlow);
-    return `¿A qué hora el ${formatDateLabel(data.dateKey)}? Escribe la hora (p. ej. "10:30").`;
+    return say(
+      `¿A qué hora el ${formatDateLabel(data.dateKey)}? Elige una opción o escribe la hora (p. ej. "10:30").`,
+      slotQuickReplies(slots, "time"),
+    );
   }
   if (!data.name) {
     await backend.saveFlow(conversationId, {
@@ -763,7 +882,7 @@ async function startReserve(
       step: "name",
       ...flowData,
     } satisfies FallbackFlow);
-    return "Perfecto. ¿Tu nombre?";
+    return say("Perfecto. ¿Tu nombre?");
   }
   if (!phone) {
     await backend.saveFlow(conversationId, {
@@ -771,7 +890,7 @@ async function startReserve(
       step: "phone",
       ...flowData,
     } satisfies FallbackFlow);
-    return "Y un teléfono de contacto (solo lo usamos para esta cita).";
+    return say("Y un teléfono de contacto (solo lo usamos para esta cita).");
   }
   // Todos los datos: se crea directamente (mismo camino validado que el paso).
   await backend.saveFlow(conversationId, null);
@@ -795,7 +914,7 @@ async function finishReserve(
   conversationId: string,
   userCount: number,
   backend: FallbackBackend,
-): Promise<string> {
+): Promise<FallbackReply> {
   const startAt = startAtOf(data.dateKey, data.time);
   const result = await backend.createReservation({
     customerName: data.name,
@@ -809,9 +928,12 @@ async function finishReserve(
     idempotencyKey: `${conversationId}:fallback:${userCount}:${startAt}`,
   });
   if (!result.ok) {
-    return `No se ha podido guardar la cita: ${result.failure.message} (no está confirmada).`;
+    return say(`No se ha podido guardar la cita: ${result.failure.message} (no está confirmada).`);
   }
-  return `${bookingSummary(result.value.appointment)}\n\n¡Nos vemos en Destellos Nails! 🌸`;
+  return say(
+    `${bookingSummary(result.value.appointment)}\n\n¡Nos vemos en Destellos Nails! 🌸`,
+    followUpQuickReplies(),
+  );
 }
 
 /** Arranca (o completa) la consulta de disponibilidad. */
@@ -819,14 +941,14 @@ async function startAvailability(
   window: ChatMessage[],
   conversationId: string,
   backend: FallbackBackend,
-): Promise<string> {
+): Promise<FallbackReply> {
   const data = prefill(window);
   if (!data.serviceId) {
     await backend.saveFlow(conversationId, {
       mode: "availability",
       step: "service",
     } satisfies FallbackFlow);
-    return `Te enseño los huecos libres.\n\n${SERVICE_QUESTION}`;
+    return say(`Te enseño los huecos libres.\n\n${SERVICE_QUESTION}`, serviceQuickReplies());
   }
   if (!data.dateKey) {
     await backend.saveFlow(conversationId, {
@@ -834,7 +956,7 @@ async function startAvailability(
       step: "date",
       serviceId: data.serviceId,
     } satisfies FallbackFlow);
-    return "¿Para qué día? (p. ej. “mañana” o “15/12”)";
+    return say(`¿Para qué día? ${dateQuestion()}`, dayQuickReplies());
   }
   return availabilityReply(backend, data.dateKey, data.serviceId);
 }
@@ -844,7 +966,7 @@ async function startCancel(
   window: ChatMessage[],
   conversationId: string,
   backend: FallbackBackend,
-): Promise<string> {
+): Promise<FallbackReply> {
   const data = prefill(window);
   const flow: Extract<FallbackFlow, { mode: "cancel" }> = {
     mode: "cancel",
@@ -852,7 +974,7 @@ async function startCancel(
   };
   if (!data.phone) {
     await backend.saveFlow(conversationId, flow);
-    return "Claro, para cancelar dime el teléfono con el que reservaste.";
+    return say("Claro, para cancelar dime el teléfono con el que reservaste.");
   }
   return cancelStep({ ...flow, phone: data.phone }, conversationId, data.phone, backend);
 }
@@ -862,7 +984,7 @@ async function startChange(
   window: ChatMessage[],
   conversationId: string,
   backend: FallbackBackend,
-): Promise<string> {
+): Promise<FallbackReply> {
   const data = prefill(window);
   const flow: Extract<FallbackFlow, { mode: "change" }> = {
     mode: "change",
@@ -870,7 +992,7 @@ async function startChange(
   };
   if (!data.phone) {
     await backend.saveFlow(conversationId, flow);
-    return "Para cambiar la cita dime primero el teléfono con el que reservaste.";
+    return say("Para cambiar la cita dime primero el teléfono con el que reservaste.");
   }
   return changeStep({ ...flow, phone: data.phone }, conversationId, data.phone, backend);
 }

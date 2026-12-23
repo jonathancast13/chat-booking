@@ -1,12 +1,16 @@
 import type { Tool } from "@aws-sdk/client-bedrock-runtime";
 import { z } from "zod";
+import { addDaysToDateKey } from "@/domain/schedule";
+import { localDateKey, weekdayOfLocalDate } from "@/domain/timezone";
 import {
   CANCEL_MIN_LEAD_HOURS,
+  OPENING_HOURS,
   SERVICES,
   SALON_ADDRESS,
   SALON_NAME,
   SALON_PHONE,
   SALON_TIMEZONE,
+  type Weekday,
 } from "@/shared/config/salon";
 import {
   availabilityQuerySchema,
@@ -19,6 +23,7 @@ import {
 import {
   cancelReservationCore,
   createReservationCore,
+  findUpcomingByPhoneCore,
   getAvailabilityCore,
   updateReservationCore,
 } from "../booking/core";
@@ -28,8 +33,9 @@ import { logInfo, metric } from "../logger";
  * Herramientas del chatbot (Bedrock solo las solicita; la ejecución y la
  * validación son siempre del backend):
  *
- *  - list_services       consultar servicios
+ *  - list_services       consultar servicios, horario y fecha actual
  *  - search_availability buscar disponibilidad
+ *  - find_appointments   localizar citas futuras por teléfono (solo lectura)
  *  - create_reservation  crear reserva (atómico e idempotente)
  *  - update_reservation  modificar reserva (revalida)
  *  - cancel_reservation  cancelar reserva (libera slots)
@@ -63,6 +69,37 @@ const cancelToolSchema = z.object({
   customerPhone: phoneSchema,
 });
 
+const findToolSchema = z.object({
+  customerPhone: phoneSchema,
+});
+
+/** Nombres de los días en español para la fecha actual del asistente. */
+const WEEKDAY_ES: Record<Weekday, string> = {
+  mon: "lunes",
+  tue: "martes",
+  wed: "miércoles",
+  thu: "jueves",
+  fri: "viernes",
+  sat: "sábado",
+  sun: "domingo",
+};
+
+/** Próximos días: fecha, día de la semana y horario (null = cerrado). */
+function nextDaysInfo(today: string, count: number) {
+  const days = [];
+  for (let i = 0; i < count; i++) {
+    const date = addDaysToDateKey(today, i);
+    const weekday = weekdayOfLocalDate(date, SALON_TIMEZONE);
+    const opening = OPENING_HOURS[weekday];
+    days.push({
+      date,
+      weekday: WEEKDAY_ES[weekday],
+      open: opening ? `${opening.open}–${opening.close}` : null,
+    });
+  }
+  return days;
+}
+
 /** JSON apto para los esquemas de herramientas de Bedrock (tipo recursive). */
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 
@@ -76,7 +113,7 @@ export const TOOL_SPECS: ToolSpec[] = [
   {
     name: "list_services",
     description:
-      "Devuelve los servicios del salón (duración), el horario, la política de cambios y los datos de contacto. Úsala cuando pregunten por servicios, precios, horarios o cómo llegar.",
+      "Devuelve los servicios del salón (duración), el horario, la política de cambios, los datos de contacto y la fecha y hora actuales en Madrid. Úsala cuando pregunten por servicios, precios, horarios o cómo llegar.",
     inputSchema: { json: { type: "object", properties: {}, additionalProperties: false } },
   },
   {
@@ -96,6 +133,24 @@ export const TOOL_SPECS: ToolSpec[] = [
           },
         },
         required: ["date", "serviceId"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    name: "find_appointments",
+    description:
+      "Localiza las citas futuras de un cliente por el teléfono con el que reservó (solo lectura). Úsala SIEMPRE antes de cancelar o modificar: devuelve el appointmentId, la fecha, la hora, el servicio y si quedan menos de 12 horas (entonces los cambios los aprueba la dueña). Nunca inventes un appointmentId.",
+    inputSchema: {
+      json: {
+        type: "object",
+        properties: {
+          customerPhone: {
+            type: "string",
+            description: "Teléfono con el que se hizo la reserva",
+          },
+        },
+        required: ["customerPhone"],
         additionalProperties: false,
       },
     },
@@ -184,7 +239,9 @@ export async function executeTool(
 ): Promise<Record<string, unknown>> {
   try {
     switch (name) {
-      case "list_services":
+      case "list_services": {
+        const now = new Date();
+        const today = localDateKey(now, SALON_TIMEZONE);
         metric("ToolExecutions", 1, { tool: name, result: "ok" });
         logInfo("tool_ejecutada", { tool: name, conversationId: ctx.conversationId });
         return ok({
@@ -196,8 +253,36 @@ export async function executeTool(
             cancelLeadHours: CANCEL_MIN_LEAD_HOURS,
             fictitiousConfig: true,
           },
+          // Fecha y hora actuales en la zona del salón: fuente de verdad para
+          // "hoy", "mañana" y cualquier día concreto que mencione el cliente.
+          today,
+          now: now.toISOString(),
+          nextDays: nextDaysInfo(today, 7),
           services: SERVICES,
         });
+      }
+
+      case "find_appointments": {
+        const params = findToolSchema.parse(input);
+        const result = await findUpcomingByPhoneCore({
+          customerPhone: params.customerPhone,
+        });
+        if (!result.ok) {
+          metric("ToolExecutions", 1, { tool: name, result: "error" });
+          return error(result.failure.code, result.failure.message);
+        }
+        metric("ToolExecutions", 1, { tool: name, result: "ok" });
+        // Sin datos personales en logs: solo el número de citas halladas.
+        logInfo("tool_ejecutada", {
+          tool: name,
+          conversationId: ctx.conversationId,
+          citas: result.value.appointments.length,
+        });
+        return ok({
+          count: result.value.appointments.length,
+          appointments: result.value.appointments,
+        });
+      }
 
       case "search_availability": {
         const params = availabilityQuerySchema.parse(input);

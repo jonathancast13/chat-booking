@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDaysToDateKey } from "@/domain/schedule";
-import { isoWithOffset, localDateKey, zonedToUtc } from "@/domain/timezone";
+import { isoWithOffset, localDateKey, weekdayOfLocalDate, zonedToUtc } from "@/domain/timezone";
 import { SALON_TIMEZONE } from "@/shared/config/salon";
 import { normalizePhone } from "@/shared/phone";
 import type { Appointment, AvailabilitySlot, ChatMessage } from "@/shared/types";
@@ -14,6 +14,7 @@ import type {
 import {
   runFallbackChat,
   type FallbackBackend,
+  type FallbackReply,
 } from "./fallback";
 
 /**
@@ -189,12 +190,16 @@ function makeBackend() {
 
 function makeRunner(backend: FallbackBackend) {
   const history: ChatMessage[] = [];
-  return async function ask(text: string): Promise<string> {
+  async function askFull(text: string): Promise<FallbackReply> {
     history.push({ role: "user", content: text });
-    const reply = await runFallbackChat("conv-test", history, backend);
-    history.push({ role: "assistant", content: reply });
-    return reply;
-  };
+    const result = await runFallbackChat("conv-test", history, backend);
+    history.push({ role: "assistant", content: result.reply });
+    return result;
+  }
+  async function ask(text: string): Promise<string> {
+    return (await askFull(text)).reply;
+  }
+  return { ask, askFull };
 }
 
 // ------------------------------------------------------------------ tests
@@ -202,14 +207,14 @@ function makeRunner(backend: FallbackBackend) {
 describe("runFallbackChat — intenciones simples", () => {
   it("saluda con el modo básico", async () => {
     const { backend } = makeBackend();
-    const ask = makeRunner(backend);
+    const { ask } = makeRunner(backend);
     const reply = await ask("hola");
     expect(reply).toContain("modo básico");
   });
 
   it("lista servicios", async () => {
     const { backend } = makeBackend();
-    const ask = makeRunner(backend);
+    const { ask } = makeRunner(backend);
     const reply = await ask("¿qué servicios tenéis?");
     expect(reply).toContain("Catálogo Destellos Nails");
     expect(reply).toContain("Manicura");
@@ -217,7 +222,7 @@ describe("runFallbackChat — intenciones simples", () => {
 
   it("responde el horario", async () => {
     const { backend } = makeBackend();
-    const ask = makeRunner(backend);
+    const { ask } = makeRunner(backend);
     const reply = await ask("¿cuál es el horario?");
     expect(reply).toContain("Horario");
     expect(reply).toContain("10:00–19:00");
@@ -225,7 +230,7 @@ describe("runFallbackChat — intenciones simples", () => {
 
   it("ayuda ante mensajes no reconocidos", async () => {
     const { backend } = makeBackend();
-    const ask = makeRunner(backend);
+    const { ask } = makeRunner(backend);
     const reply = await ask("bla bla bla");
     expect(reply).toContain("Puedo ayudarte con");
   });
@@ -234,7 +239,7 @@ describe("runFallbackChat — intenciones simples", () => {
 describe("runFallbackChat — disponibilidad", () => {
   it("consulta huecos por servicio y día", async () => {
     const { backend } = makeBackend();
-    const ask = makeRunner(backend);
+    const { ask } = makeRunner(backend);
     await ask("disponibilidad");
     await ask("básica");
     const date = futureOpenDate();
@@ -247,7 +252,7 @@ describe("runFallbackChat — disponibilidad", () => {
   it("dice que no hay huecos cuando todos están ocupados", async () => {
     const fake = makeBackend();
     for (const time of SLOT_TIMES) fake.seed({ startAt: startAtOf(futureOpenDate(), time) });
-    const ask = makeRunner(fake.backend);
+    const { ask } = makeRunner(fake.backend);
     await ask("disponibilidad");
     await ask("básica");
     const reply = await ask(futureOpenDate());
@@ -258,7 +263,7 @@ describe("runFallbackChat — disponibilidad", () => {
 describe("runFallbackChat — reserva", () => {
   it("guía la reserva paso a paso y confirma solo al guardar", async () => {
     const fake = makeBackend();
-    const ask = makeRunner(fake.backend);
+    const { ask } = makeRunner(fake.backend);
     await ask("quiero reservar una cita");
     const serviceName = await ask("semipermanente");
     expect(serviceName).toContain("Manicura semipermanente");
@@ -286,7 +291,7 @@ describe("runFallbackChat — reserva", () => {
 
   it("rechaza un teléfono inválido sin guardar nada", async () => {
     const fake = makeBackend();
-    const ask = makeRunner(fake.backend);
+    const { ask } = makeRunner(fake.backend);
     await ask("reservar");
     await ask("básica");
     await ask(futureOpenDate());
@@ -300,7 +305,7 @@ describe("runFallbackChat — reserva", () => {
 
   it("no confirma cuando el hueco ya está ocupado", async () => {
     const fake = makeBackend();
-    const ask = makeRunner(fake.backend);
+    const { ask } = makeRunner(fake.backend);
     await ask("reservar");
     await ask("básica");
     await ask(futureOpenDate());
@@ -315,7 +320,7 @@ describe("runFallbackChat — reserva", () => {
 
   it("aborta el flujo con «no, mejor luego»", async () => {
     const fake = makeBackend();
-    const ask = makeRunner(fake.backend);
+    const { ask } = makeRunner(fake.backend);
     await ask("reservar");
     expect(fake.flows.size).toBe(1);
     const reply = await ask("no, mejor luego");
@@ -329,7 +334,7 @@ describe("runFallbackChat — cancelar", () => {
   it("cancela la única cita futura del teléfono", async () => {
     const fake = makeBackend();
     const appointment = fake.seed({ customerPhone: "600123456" });
-    const ask = makeRunner(fake.backend);
+    const { ask } = makeRunner(fake.backend);
     await ask("necesito cancelar mi cita");
     const phoneReply = await ask("600 123 456");
     expect(phoneReply).toContain("❌ Cita cancelada");
@@ -341,11 +346,11 @@ describe("runFallbackChat — cancelar", () => {
     const fake = makeBackend();
     fake.seed({ startAt: startAtOf(futureOpenDate(), "10:00"), customerPhone: "600123456" });
     fake.seed({ startAt: startAtOf(futureOpenDate(), "12:00"), customerPhone: "600123456" });
-    const ask = makeRunner(fake.backend);
+    const { ask } = makeRunner(fake.backend);
     await ask("cancelar");
     const list = await ask("600 123 456");
     expect(list).toContain("Tienes 2 citas");
-    expect(list).toContain("Responde con el número");
+    expect(list).toContain("responde con el número");
     const reply = await ask("2");
     expect(reply).toContain("❌ Cita cancelada");
     expect([...fake.appointments.values()].filter((a) => a.status === "cancelled")).toHaveLength(1);
@@ -353,7 +358,7 @@ describe("runFallbackChat — cancelar", () => {
 
   it("informa de que no hay citas futuras", async () => {
     const fake = makeBackend();
-    const ask = makeRunner(fake.backend);
+    const { ask } = makeRunner(fake.backend);
     await ask("cancelar");
     const reply = await ask("699 111 222");
     expect(reply).toContain("No he encontrado citas futuras");
@@ -367,7 +372,7 @@ describe("runFallbackChat — cambiar", () => {
       startAt: startAtOf(futureOpenDate(), "10:00"),
       customerPhone: "600123456",
     });
-    const ask = makeRunner(fake.backend);
+    const { ask } = makeRunner(fake.backend);
     await ask("quiero cambiar mi cita");
     await ask("600 123 456");
     const newDate = futureOpenDate(4);
@@ -392,7 +397,7 @@ describe("runFallbackChat — recuperación desde el historial", () => {
       { role: "assistant", content: "¡Perfecto! ¿Confirmo la reserva?" },
       { role: "user", content: "sí, adelante" },
     ];
-    const reply = await runFallbackChat("conv-mixed", history, backend);
+    const { reply } = await runFallbackChat("conv-mixed", history, backend);
     expect(reply).toContain("✅ Cita confirmada");
     const stored = [...fake.appointments.values()];
     expect(stored).toHaveLength(1);
@@ -409,11 +414,113 @@ describe("runFallbackChat — recuperación desde el historial", () => {
       { role: "assistant", content: "¿Qué servicio?" },
       { role: "user", content: "semipermanente" },
     ];
-    const reply = await runFallbackChat("conv-partial", history, backend);
+    const { reply } = await runFallbackChat("conv-partial", history, backend);
     expect(reply).toContain("¿Para qué día?");
     // El paso guardado debe arrancar en la fecha, con el servicio ya elegido.
     const flow = fake.flows.get("conv-partial") as { step: string; serviceId?: string };
     expect(flow.step).toBe("date");
     expect(flow.serviceId).toBe("manicura-semipermanente");
+  });
+});
+
+describe("runFallbackChat — opciones rápidas (botones)", () => {
+  it("ofrece los servicios base como botones al pedir reservar", async () => {
+    const { backend } = makeBackend();
+    const { askFull } = makeRunner(backend);
+    const result = await askFull("quiero reservar una cita");
+    const labels = (result.quickReplies ?? []).map((o) => o.label);
+    expect(labels.some((l) => l.includes("Manicura básica"))).toBe(true);
+    expect(labels.some((l) => l.includes("Extensión de uñas"))).toBe(true);
+    // Solo servicios base: el nail art es complemento, no se reserva solo.
+    expect(labels.some((l) => l.includes("Nail art"))).toBe(false);
+  });
+
+  it("ofrece días abiertos desde hoy, sin domingos", async () => {
+    const { backend } = makeBackend();
+    const { askFull } = makeRunner(backend);
+    await askFull("reservar");
+    const result = await askFull("básica");
+    const options = result.quickReplies ?? [];
+    expect(options.length).toBeGreaterThan(2);
+
+    // Sin fechas fijas: hoy es el primer día salvo que sea domingo (cerrado).
+    const today = localDateKey(new Date(), SALON_TIMEZONE);
+    const todayOpen = weekdayOfLocalDate(today, SALON_TIMEZONE) !== "sun";
+    expect(options[0].message).toBe(todayOpen ? today : addDaysToDateKey(today, 1));
+    expect(options[0].label).toContain(todayOpen ? "Hoy" : "Mañana");
+
+    for (const option of options) {
+      expect(option.message).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(option.message >= today).toBe(true);
+      expect(weekdayOfLocalDate(option.message, SALON_TIMEZONE)).not.toBe("sun");
+    }
+  });
+
+  it("ofrece los huecos reales del día como botones de hora", async () => {
+    const { backend } = makeBackend();
+    const { askFull } = makeRunner(backend);
+    await askFull("reservar");
+    await askFull("básica");
+    const result = await askFull(futureOpenDate());
+    const options = result.quickReplies ?? [];
+    expect(options.map((o) => o.label)).toContain("10:00");
+    expect(options.map((o) => o.label)).toContain("11:00");
+    // En el paso de hora, el mensaje del botón es la hora que se envía.
+    for (const option of options) expect(option.message).toMatch(/^\d{2}:\d{2}$/);
+  });
+
+  it("cada hueco de la disponibilidad arranca su propia reserva", async () => {
+    const { backend } = makeBackend();
+    const { askFull } = makeRunner(backend);
+    await askFull("disponibilidad");
+    await askFull("básica");
+    const date = futureOpenDate();
+    const result = await askFull(date);
+    const booking = (result.quickReplies ?? []).find((o) =>
+      o.message.includes("a las"),
+    );
+    expect(booking).toBeDefined();
+    expect(booking!.message).toContain("Manicura básica");
+    expect(booking!.message).toContain(date);
+  });
+
+  it("al elegir entre varias citas ofrece botones numerados", async () => {
+    const fake = makeBackend();
+    fake.seed({ startAt: startAtOf(futureOpenDate(), "10:00"), customerPhone: "600123456" });
+    fake.seed({ startAt: startAtOf(futureOpenDate(), "12:00"), customerPhone: "600123456" });
+    const { askFull } = makeRunner(fake.backend);
+    await askFull("cancelar");
+    const list = await askFull("600 123 456");
+    expect(list.quickReplies).toHaveLength(2);
+    expect(list.quickReplies![0].message).toBe("1");
+    expect(list.quickReplies![0].label).toContain("10:00");
+    expect(list.quickReplies![1].message).toBe("2");
+  });
+
+  it("tras confirmar la cita ofrece reservar otra", async () => {
+    const fake = makeBackend();
+    const { askFull } = makeRunner(fake.backend);
+    await askFull("reservar");
+    await askFull("básica");
+    await askFull(futureOpenDate());
+    await askFull("10:00");
+    await askFull("Ana Pérez");
+    const result = await askFull("600 123 456");
+    expect(result.reply).toContain("✅ Cita confirmada");
+    expect(result.quickReplies?.[0].label).toBe("Reservar otra cita");
+    expect(result.quickReplies?.[0].message).toBe("Quiero reservar otra cita");
+  });
+
+  it("el nombre y el teléfono se piden sin botones", async () => {
+    const fake = makeBackend();
+    const { askFull } = makeRunner(fake.backend);
+    await askFull("reservar");
+    await askFull("básica");
+    await askFull(futureOpenDate());
+    await askFull("10:00");
+    const name = await askFull("Ana Pérez");
+    expect(name.quickReplies ?? []).toHaveLength(0);
+    const phone = await askFull("600 123 456");
+    expect(phone.reply).toContain("✅ Cita confirmada");
   });
 });

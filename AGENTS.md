@@ -21,7 +21,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 Verification battery (run ALL before committing; all must pass):
 
 ```bash
-npm test              # vitest: 156 tests, 15 files (src/** and lambda/**)
+npm test              # vitest: 192 tests, 17 files (src/** and lambda/**)
 npm run lint          # eslint .
 npm run typecheck     # tsc --noEmit — type-checks src/ AND lambda/ (root tsconfig)
 npm run build         # next build
@@ -54,7 +54,7 @@ Single test file: `npx vitest run src/demo/store.test.ts` (or `npm test -- <path
 - Frontend visual system: the light «Atención que se siente» design (ported from the Lovable project "Screenshot, Precisely") lives in `src/app/globals.css` (`@theme` OKLCH tokens + `@layer components` classes like `.btn`, `.hero`, `.service-row`, `.dashboard-*`). Fonts are local OFL files (`DM Sans`, `Cormorant Garamond`, `Geist Mono`) wired through `next/font/local` in `src/app/typography.ts`. Icons are hand-drawn SVGs in `src/components/icons.tsx` — no lucide/shadcn/framer. Images only from `public/images/catalog/` (`next/image` without `priority`, deprecated in Next 16: use `loading="eager"` + `fetchPriority`).
 
 - Path alias `@/*` → `src/*` is shared by the Next app **and** `lambda/**` (lambda has no tsconfig of its own; esbuild resolves the root tsconfig paths). Cross-cutting code lives in `src/shared` and `src/domain`; `src/domain` is pure (no AWS imports) and reused by both the Lambdas and the demo store.
-- Chat contract is `{conversationId, message}`: the **history lives on the server** (`CHAT#<id>` items, max 30 messages, 30-day TTL). The client never sends message history.
+- Chat contract is `{conversationId, message}` → `{conversationId, reply, mode, quickReplies?}`: the **history lives on the server** (`CHAT#<id>` items, max 30 messages, 30-day TTL). The client never sends message history. `quickReplies` (optional, additive) are the tappable options of the turn: `label` is what the user sees (and what is shown in their bubble), `message` is what is sent. They are built deterministically (`src/domain/chat-options.ts`): from the flow step in basic mode and from the last executed tool in AI mode — never from model text. The system prompt is built per request with the current date (`buildSystemPrompt(now)`), and `find_appointments` lets the AI locate, cancel and modify appointments by phone.
 - The panel loads a whole month (`from`/`to`) and filters the selected day in the client; the calendar logic is pure and node-testable in `src/components/panel/calendar.ts` (no DOM, no React). Cancelled appointments are excluded from the calendar and the day list, leaving their space reserved.
 - `cacheComponents: true` (next.config.ts): route segment configs `dynamic`/`revalidate`/`fetchCache` **error out**. GET route handlers must call `await connection()` from `next/server` to run per request; POST/PUT/PATCH/DELETE are always dynamic.
 - `amazon-cognito-identity-js` is pinned to **v6** — v10 removed the `CognitoUserPool` API used in `src/lib/auth.ts`.
