@@ -85,22 +85,32 @@ export interface ConversationResult {
 }
 
 /**
- * Opciones rápidas derivadas de la última herramienta con resultado de éxito
- * del turno (la interfaz las pinta como botones). Determinista: no dependen
- * del texto que genere el modelo.
+ * Opciones rápidas derivadas de las herramientas con éxito del turno (la
+ * interfaz las pinta como botones). Determinista: no dependen del texto que
+ * genere el modelo. Se mira de la última hacia atrás y se usa la primera que
+ * ofrezca opciones: una consulta que no devuelve resultados (p. ej.
+ * find_appointments sin citas tras cancelar) no debe comerse el siguiente
+ * paso natural.
  */
 export function deriveQuickReplies(outcomes: ToolOutcome[]): ChatQuickReply[] {
-  const last = [...outcomes]
-    .reverse()
-    .find((o) => o.result.status === "ok" || o.result.status === "confirmed");
-  if (!last) return [];
+  const succeeded = [...outcomes]
+    .filter((o) => o.result.status === "ok" || o.result.status === "confirmed")
+    .reverse();
+  for (const outcome of succeeded) {
+    const options = optionsFor(outcome);
+    if (options.length > 0) return options;
+  }
+  return [];
+}
 
-  switch (last.name) {
+/** Opciones de una herramienta concreta (vacía si no aporta botones). */
+function optionsFor(outcome: ToolOutcome): ChatQuickReply[] {
+  switch (outcome.name) {
     case "list_services":
       return serviceQuickReplies();
 
     case "search_availability": {
-      const value = last.result as {
+      const value = outcome.result as {
         date?: string;
         serviceId?: string;
         slots?: Array<{ startAt: string }>;
@@ -114,7 +124,7 @@ export function deriveQuickReplies(outcomes: ToolOutcome[]): ChatQuickReply[] {
     }
 
     case "find_appointments": {
-      const value = last.result as {
+      const value = outcome.result as {
         appointments?: Array<{
           appointmentId: string;
           startAt: string;

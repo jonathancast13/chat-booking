@@ -145,6 +145,20 @@ describe("deriveQuickReplies", () => {
     expect(options[0].message).toContain("Relleno de uñas");
   });
 
+  it("una consulta sin resultados no se come el siguiente paso", () => {
+    // Tras cancelar, el modelo puede reconsultar y encontrar 0 citas: el
+    // botón natural sigue siendo «Reservar otra cita».
+    const options = deriveQuickReplies([
+      { name: "cancel_reservation", input: {}, result: { status: "ok", appointmentId: "a1" } },
+      {
+        name: "find_appointments",
+        input: {},
+        result: { status: "ok", count: 0, appointments: [] },
+      },
+    ]);
+    expect(options[0].label).toBe("Reservar otra cita");
+  });
+
   it("una búsqueda sin huecos no ofrece horas", () => {
     const outcomes: ToolOutcome[] = [
       {
