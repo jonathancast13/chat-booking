@@ -167,7 +167,7 @@ function makeBackend() {
     flows,
     seed(partial: Partial<Appointment>): Appointment {
       const appointment: Appointment = {
-        id: nextId(),
+        id: partial.id ?? nextId(),
         startAt: partial.startAt ?? startAtOf(futureOpenDate(), "11:00"),
         durationMinutes: 45,
         serviceId: partial.serviceId ?? "manicura-basica",
@@ -522,5 +522,69 @@ describe("runFallbackChat — opciones rápidas (botones)", () => {
     expect(name.quickReplies ?? []).toHaveLength(0);
     const phone = await askFull("600 123 456");
     expect(phone.reply).toContain("✅ Cita confirmada");
+  });
+});
+
+describe("runFallbackChat — botones del modo IA (id de cita)", () => {
+  // El backend real usa randomUUID(): los ids de la interfaz tienen forma UUID.
+  const UUID_1 = "11111111-2222-4333-8444-555555555555";
+
+  it("cancela la cita elegida con el botón que trae el appointmentId", async () => {
+    const fake = makeBackend();
+    const appointment = fake.seed({ id: UUID_1, customerPhone: "600123456" });
+    const history: ChatMessage[] = [
+      { role: "user", content: "Quiero cancelar mi cita" },
+      { role: "assistant", content: "¿Con qué teléfono reservaste?" },
+      { role: "user", content: "600 123 456" },
+      { role: "assistant", content: "He encontrado tu cita." },
+      {
+        role: "user",
+        content: `Sobre la cita ${appointment.id} (vie 25 · 11:00 · Manicura básica)`,
+      },
+    ];
+    const { reply } = await runFallbackChat("conv-pick-id", history, fake.backend);
+    expect(reply).toContain("❌ Cita cancelada");
+    expect(fake.appointments.get(appointment.id)!.status).toBe("cancelled");
+  });
+
+  it("prepara el cambio de la cita elegida y solo pide el día", async () => {
+    const fake = makeBackend();
+    const appointment = fake.seed({ id: UUID_1, customerPhone: "600123456" });
+    const history: ChatMessage[] = [
+      { role: "user", content: "Quiero cambiar mi cita" },
+      { role: "user", content: "600 123 456" },
+      {
+        role: "user",
+        content: `Sobre la cita ${appointment.id} (vie 25 · 11:00 · Manicura básica)`,
+      },
+    ];
+    const { reply, quickReplies } = await runFallbackChat(
+      "conv-pick-id-change",
+      history,
+      fake.backend,
+    );
+    expect(reply).toContain("¿Para qué día");
+    // El flujo arranca en el día, con la cita y el teléfono ya elegidos.
+    const flow = fake.flows.get("conv-pick-id-change") as {
+      step: string;
+      appointmentId?: string;
+      phone?: string;
+    };
+    expect(flow.step).toBe("date");
+    expect(flow.appointmentId).toBe(appointment.id);
+    expect(flow.phone).toBe("600 123 456");
+    expect((quickReplies ?? []).length).toBeGreaterThan(0);
+  });
+
+  it("sin contexto de cancelar/cambiar no inventa operaciones", async () => {
+    const fake = makeBackend();
+    const appointment = fake.seed({ id: UUID_1 });
+    const history: ChatMessage[] = [
+      { role: "user", content: `Sobre la cita ${appointment.id} (vie 25 · 11:00 · Manicura básica)` },
+    ];
+    const { reply } = await runFallbackChat("conv-pick-id-lost", history, fake.backend);
+    expect(reply).toContain("cancelar");
+    expect(reply).toContain("cambiar");
+    expect(fake.appointments.get(appointment.id)!.status).toBe("confirmed");
   });
 });

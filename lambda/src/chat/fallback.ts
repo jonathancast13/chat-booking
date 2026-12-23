@@ -681,6 +681,14 @@ function detectIntent(lower: string): string | null {
 /** Patrón de abandono de un flujo («no», «mejor no», «olvidalo», …). */
 const ABORT_RE = /^(no|nada|cancela|cancelar esto|olvidalo|mejor no|para)\b/;
 
+/** Id de cita en un mensaje (botón del modo IA que trae el appointmentId). */
+const APPOINTMENT_ID_RE =
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+function extractAppointmentId(text: string): string | undefined {
+  return APPOINTMENT_ID_RE.exec(text)?.[0];
+}
+
 // ------------------------------------------- prefiltro de datos (recuperación)
 
 /** Datos de una reserva ya dados por el usuario (para reconstruir el flujo). */
@@ -779,6 +787,55 @@ export async function runFallbackChat(
 
   const existing = (await backend.loadFlow(conversationId)) as FallbackFlow | null;
   if (existing) return handleStep(existing, conversationId, text, userCount, backend);
+
+  // Un botón del modo IA lleva el appointmentId de la cita elegida: se
+  // continúa el «cancelar»/«cambiar» que se pidió antes, aunque los turnos
+  // previos los atendiera la IA y este llegue al modo básico.
+  const pickedId = extractAppointmentId(text);
+  if (pickedId) {
+    const indexes = messages
+      .map((m, i) => (m.role === "user" ? i : -1))
+      .filter((i) => i >= 0);
+    let triggerIndex = -1;
+    let trigger: "cancel" | "change" | null = null;
+    for (let k = indexes.length - 1; k >= 0; k--) {
+      const intent = detectIntent(fold(messages[indexes[k]].content));
+      if (intent === "cancel" || intent === "change") {
+        triggerIndex = indexes[k];
+        trigger = intent;
+        break;
+      }
+    }
+    const appointment = await backend.getAppointment(pickedId);
+    if (!trigger || !appointment) {
+      return say(
+        "No sé qué cita quieres gestionar. Dime si prefieres “cancelar” o “cambiar” tu cita.",
+        STARTER_QUICK_REPLIES,
+      );
+    }
+    // El teléfono se toma del historial posterior al disparador; el id se
+    // elimina antes para no confundirlo con un teléfono.
+    const pickWindow = messages.slice(triggerIndex).map((m) => ({
+      ...m,
+      content: m.content.replace(APPOINTMENT_ID_RE, " "),
+    }));
+    const phone = prefill(pickWindow).phone;
+    if (trigger === "cancel") {
+      return finishCancel(
+        { mode: "cancel", step: "phone", phone },
+        conversationId,
+        appointment,
+        backend,
+      );
+    }
+    await backend.saveFlow(conversationId, {
+      mode: "change",
+      step: "date",
+      phone,
+      appointmentId: pickedId,
+    });
+    return say(`¿Para qué día la mueves? ${dateQuestion()}`, dayQuickReplies());
+  }
 
   // Último mensaje del usuario con intención de flujo (incluye el actual).
   const userIndexes = messages
