@@ -214,11 +214,12 @@ describe("updateAppointment (demo)", () => {
 
     const result = updateAppointment({
       appointmentId: created.value.appointment.id,
-      patch: { startAt: startAt(date, "15:00") },
+      // Hora válida también los sábados (abren hasta las 14:00).
+      patch: { startAt: startAt(date, "11:30") },
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.appointment.startAt).toBe(startAt(date, "15:00"));
+    expect(result.value.appointment.startAt).toBe(startAt(date, "11:30"));
     expect(result.value.appointment.attendance).toBe("pending");
   });
 
@@ -248,7 +249,7 @@ describe("updateAppointment (demo)", () => {
 
     const result = updateAppointment({
       appointmentId: created.value.appointment.id,
-      patch: { startAt: startAt(date, "15:00") },
+      patch: { startAt: startAt(date, "11:30") },
     });
     expect(result.ok).toBe(false);
     if (result.ok) return;

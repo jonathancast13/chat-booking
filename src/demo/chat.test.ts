@@ -87,8 +87,8 @@ describe("intenciones del chat demo", () => {
 
   it("lista el catálogo de servicios con duraciones", () => {
     const reply = ask("c-servicios", "¿Qué servicios tenéis?");
-    expect(reply).toContain("Manicura básica — 45 min");
-    expect(reply).toContain("Extensión de uñas — 120 min");
+    expect(reply).toContain("Manicura básica · 45 min");
+    expect(reply).toContain("Extensión de uñas · 120 min");
   });
 
   it("explica el horario del salón", () => {
@@ -268,11 +268,12 @@ describe("cambio de cita (chat demo)", () => {
     expect(ask(cid, "quiero cambiar mi cita")).toContain("teléfono");
     expect(ask(cid, "600 123 456")).toContain("¿Para qué día");
     expect(ask(cid, date)).toContain("¿A qué hora");
-    const reply = ask(cid, "15:00");
+    // Hora válida también los sábados (abren hasta las 14:00).
+    const reply = ask(cid, "11:30");
 
     expect(reply).toContain("🔁 Cita cambiada");
     const stored = listAppointments(date, date);
-    expect(stored[0].startAt).toContain("T15:00:00");
+    expect(stored[0].startAt).toContain("T11:30:00");
     expect(stored[0].status).toBe("confirmed");
   });
 

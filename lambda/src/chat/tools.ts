@@ -1,5 +1,6 @@
 import type { Tool } from "@aws-sdk/client-bedrock-runtime";
 import { z } from "zod";
+import { serviceCatalogText } from "@/domain/chat-catalog";
 import { addDaysToDateKey } from "@/domain/schedule";
 import { localDateKey, weekdayOfLocalDate } from "@/domain/timezone";
 import {
@@ -258,6 +259,8 @@ export async function executeTool(
           today,
           now: now.toISOString(),
           nextDays: nextDaysInfo(today, 7),
+          // Catálogo en texto plano: la IA lo copia tal cual (regla 7).
+          catalogText: serviceCatalogText(),
           services: SERVICES,
         });
       }

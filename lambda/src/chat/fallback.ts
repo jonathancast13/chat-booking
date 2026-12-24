@@ -1,3 +1,4 @@
+import { serviceCatalogText } from "@/domain/chat-catalog";
 import {
   followUpQuickReplies,
   pickQuickReplies,
@@ -197,13 +198,6 @@ function findService(text: string): SalonService | undefined {
   return undefined;
 }
 
-function serviceList(): string {
-  return SERVICES.map(
-    (s) =>
-      `• ${s.name} — ${s.durationMinutes} min${s.kind === "addon" ? " (complemento)" : ""}`,
-  ).join("\n");
-}
-
 function formatSlots(slots: AvailabilitySlot[], limit = 6): string {
   const formatter = new Intl.DateTimeFormat("es-ES", {
     timeZone: SALON_TIMEZONE,
@@ -314,8 +308,8 @@ const GREETING =
 
 const SERVICE_QUESTION =
   "¿Qué servicio te apetece?\n" +
-  serviceList() +
-  '\nElige una opción o escribe el nombre (p. ej. "semipermanente").';
+  serviceCatalogText() +
+  '\n\nElige una opción o escribe el nombre (p. ej. "semipermanente").';
 
 // ------------------------------------------------------------- flujo paso
 
@@ -394,7 +388,7 @@ async function reserveStep(
       const startAt = startAtOf(flow.dateKey!, time);
       if (!slots.some((s) => s.startAt === startAt)) {
         return say(
-          `A las ${time} no hay hueco el ${formatDateLabel(flow.dateKey!)}. Disponibles:\n${formatSlots(slots)}\n\n¿Elige otra hora?`,
+          `A las ${time} no hay hueco el ${formatDateLabel(flow.dateKey!)}. Disponibles:\n${formatSlots(slots)}\n\nElige otra hora de la lista.`,
           slotQuickReplies(slots, "time"),
         );
       }
@@ -654,7 +648,7 @@ async function availabilityReply(
     );
   }
   return say(
-    `Huecos el ${formatDateLabel(dateKey)} para ${service?.name ?? serviceId}:\n${formatSlots(slots)}\n\n¿Te reserva alguno? Elige un hueco o escribe "reservar" y te lo preparo.`,
+    `Huecos el ${formatDateLabel(dateKey)} para ${service?.name ?? serviceId}:\n${formatSlots(slots)}\n\n¿Quieres que te reserve alguno? Elige un hueco o escribe "reservar" y te lo preparo.`,
     slotQuickReplies(slots, "booking", { service, dateKey }),
   );
 }
@@ -862,7 +856,7 @@ export async function runFallbackChat(
       return say(HELP, STARTER_QUICK_REPLIES);
     case "services":
       return say(
-        `Catálogo Destellos Nails:\n${serviceList()}\n\nLa manicura básica y la semipermanente son los más pedidos 😉`,
+        `Catálogo Destellos Nails:\n${serviceCatalogText()}\n\nLa manicura básica y la semipermanente son las más solicitadas 😉`,
         serviceQuickReplies(),
       );
     case "hours":

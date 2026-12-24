@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { serviceCatalogText } from "@/domain/chat-catalog";
 import {
   dayQuickReplies,
   followUpQuickReplies,
@@ -161,13 +162,6 @@ function findService(text: string): SalonService | undefined {
   return undefined;
 }
 
-function serviceList(): string {
-  return SERVICES.map(
-    (s) =>
-      `• ${s.name} — ${s.durationMinutes} min${s.kind === "addon" ? " (complemento)" : ""}`,
-  ).join("\n");
-}
-
 function formatSlots(slots: AvailabilitySlot[], limit = 6): string {
   const formatter = new Intl.DateTimeFormat("es-ES", {
     timeZone: SALON_SCHEDULE.timezone,
@@ -219,7 +213,7 @@ function availabilityReply(conversationId: string, dateKey: string, serviceId: s
   if (slots.length === 0) {
     return `No hay huecos el ${formatDateLabel(dateKey)} para ${service?.name ?? serviceId}. Prueba con otro día (lun–sáb; domingo cerrado).`;
   }
-  return `Huecos el ${formatDateLabel(dateKey)} para ${service?.name ?? serviceId}:\n${formatSlots(slots)}\n\n¿Te reserva alguno? Elige un hueco o escribe "reservar" y te lo preparo.`;
+  return `Huecos el ${formatDateLabel(dateKey)} para ${service?.name ?? serviceId}:\n${formatSlots(slots)}\n\n¿Quieres que te reserve alguno? Elige un hueco o escribe "reservar" y te lo preparo.`;
 }
 
 function bookingSummary(appointment: Appointment): string {
@@ -279,8 +273,8 @@ const GREETING =
 
 const SERVICE_QUESTION =
   "¿Qué servicio te apetece?\n" +
-  serviceList() +
-  '\nEscribe el nombre (p. ej. "semipermanente").';
+  serviceCatalogText() +
+  '\n\nElige una opción o escribe el nombre (p. ej. "semipermanente").';
 
 // ------------------------------------------------------------- flujo paso
 
@@ -330,7 +324,7 @@ function reserveStep(
       const startAt = startAtOf(flow.dateKey!, time);
       const slots = availabilityFor(flow.dateKey!, flow.serviceId!);
       if (!slots.some((s) => s.startAt === startAt)) {
-        return `A las ${time} no hay hueco el ${formatDateLabel(flow.dateKey!)}. Disponibles:\n${formatSlots(slots)}\n\n¿Elige otra hora?`;
+        return `A las ${time} no hay hueco el ${formatDateLabel(flow.dateKey!)}. Disponibles:\n${formatSlots(slots)}\n\nElige otra hora de la lista.`;
       }
       flow.time = time;
       flow.step = "name";
@@ -613,7 +607,7 @@ function demoReply(conversationId: string, messages: ChatMessage[]): string {
     case "help":
       return HELP;
     case "services":
-      return `Catálogo Destellos Nails:\n${serviceList()}\n\nLa manicura básica y la semipermanente son los más pedidos 😉`;
+      return `Catálogo Destellos Nails:\n${serviceCatalogText()}\n\nLa manicura básica y la semipermanente son las más solicitadas 😉`;
     case "hours":
       return "Horario:\n• Lunes a viernes: 10:00–19:00\n• Sábado: 10:00–14:00\n• Domingo: cerrado\n\nEntre citas dejamos 10 min de margen. Los cambios y cancelaciones se piden con al menos 12 horas de antelación.";
     case "reserve": {

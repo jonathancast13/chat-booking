@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
+import { serviceCatalogText } from "@/domain/chat-catalog";
 import { addDaysToDateKey } from "@/domain/schedule";
 import { isoWithOffset, localDateKey, zonedToUtc } from "@/domain/timezone";
 import { SALON_TIMEZONE } from "@/shared/config/salon";
@@ -45,6 +46,9 @@ describe("executeTool", () => {
     for (const day of nextDays) {
       expect(day.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
+    // Catálogo en texto plano para que la IA lo copie tal cual.
+    expect(result.catalogText).toBe(serviceCatalogText());
+    expect(String(result.catalogText)).toContain("Manicura básica · 45 min");
   });
 
   it("valida la entrada antes de tocar la agenda", async () => {

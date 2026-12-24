@@ -21,7 +21,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 Verification battery (run ALL before committing; all must pass):
 
 ```bash
-npm test              # vitest: 195 tests, 17 files (src/** and lambda/**)
+npm test              # vitest: 207 tests, 18 files (src/** and lambda/**)
 npm run lint          # eslint .
 npm run typecheck     # tsc --noEmit — type-checks src/ AND lambda/ (root tsconfig)
 npm run build         # next build
